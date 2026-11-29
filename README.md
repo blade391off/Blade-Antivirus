@@ -3,6 +3,10 @@
 # BladeAntivirus
 
 
+*This project is not supported within the territory of the Russian Federation. If you are from Russia, consider what your state is doing to our cities.*
+
+
+
 **An open-source Windows malware detection project built with C++ and Qt.**
 
 BladeAntivirus is a Windows security project focused on malware detection, file
