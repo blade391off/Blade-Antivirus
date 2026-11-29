@@ -12,7 +12,7 @@
 :root {
   --bg: #060a14;
   --bg-2: #0c1220;
-  --bg-card: #111827;
+  --bg-card: #0f1623;
   --border: #1e293b;
   --border-hover: #334155;
   --text: #f1f5f9;
@@ -31,7 +31,6 @@
 html { scroll-behavior:smooth; }
 body { font-family:'Inter',system-ui,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; overflow-x:hidden; }
 
-/* Subtle grid background */
 body::before { content:''; position:fixed; inset:0; background-image:linear-gradient(rgba(59,130,246,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(59,130,246,0.03) 1px,transparent 1px); background-size:60px 60px; pointer-events:none; z-index:0; }
 
 /* Nav */
@@ -45,10 +44,10 @@ nav .nav-cta { background:var(--accent); color:#fff; padding:9px 20px; border-ra
 nav .nav-cta:hover { background:var(--accent-bright); transform:translateY(-1px); text-decoration:none; }
 
 /* Hero */
-.hero { min-height:100vh; display:flex; flex-direction:column; justify-content:center; padding:140px 40px 80px; max-width:1280px; margin:0 auto; position:relative; }
+.hero { min-height:100vh; display:flex; flex-direction:column; justify-content:center; padding:140px 40px 80px; max-width:1280px; margin:0 auto; position:relative; z-index:1; }
 .hero-grid { display:grid; grid-template-columns:1.15fr 0.85fr; gap:64px; align-items:center; }
 .hero h1 { font-size:clamp(44px,6vw,76px); font-weight:800; line-height:1.05; letter-spacing:-0.03em; margin-bottom:24px; }
-.hero h1 .dim { color:var(--text-3); }
+.hero h1 .muted { color:var(--text-3); }
 .hero p { font-size:18px; color:var(--text-2); max-width:500px; margin-bottom:32px; line-height:1.7; }
 .hero-actions { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:40px; }
 .btn { display:inline-flex; align-items:center; gap:8px; padding:13px 26px; border-radius:8px; font-weight:600; font-size:15px; transition:all .15s; border:none; cursor:pointer; }
@@ -56,6 +55,18 @@ nav .nav-cta:hover { background:var(--accent-bright); transform:translateY(-1px)
 .btn-primary:hover { background:var(--accent-bright); transform:translateY(-2px); box-shadow:0 0 40px rgba(59,130,246,0.4); text-decoration:none; }
 .btn-ghost { background:transparent; color:var(--text-2); border:1px solid var(--border); }
 .btn-ghost:hover { border-color:var(--border-hover); color:var(--text); transform:translateY(-2px); text-decoration:none; }
+
+.green-block {
+  display:inline-flex; align-items:center; gap:10px;
+  background:rgba(34,197,94,0.08);
+  border:1px solid rgba(34,197,94,0.3);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  padding:10px 20px; border-radius:8px; margin-bottom:20px;
+}
+.green-label { font-size:15px; font-weight:600; color:#4ade80; letter-spacing:0.02em; }
+.green-block .dot { width:8px; height:8px; background:#22c55e; border-radius:50%; box-shadow:0 0 8px rgba(34,197,94,0.6); animation:pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
 .hero-terminal { background:var(--bg-card); border:1px solid var(--border); border-radius:10px; padding:24px; font-family:'JetBrains Mono',monospace; font-size:12.5px; line-height:1.9; color:var(--text-2); position:relative; overflow:hidden; }
 .hero-terminal::before { content:''; position:absolute; top:0; left:0; right:0; height:32px; background:var(--bg-2); border-bottom:1px solid var(--border); }
 .hero-terminal .title-bar { position:absolute; top:0; left:0; right:0; height:32px; display:flex; align-items:center; padding:0 14px; gap:6px; z-index:1; }
@@ -74,19 +85,6 @@ nav .nav-cta:hover { background:var(--accent-bright); transform:translateY(-1px)
 .hero-meta .item .val { font-size:24px; font-weight:700; }
 .hero-meta .item .lbl { font-size:12px; color:var(--text-3); margin-top:2px; }
 
-/* Green transparent block for subtitle */
-.hero-badge {
-  display:inline-flex; align-items:center; gap:8px;
-  background:rgba(34,197,94,0.08);
-  border:1px solid rgba(34,197,94,0.25);
-  backdrop-filter:blur(8px);
-  padding:8px 16px; border-radius:8px;
-  font-size:14px; color:var(--green); font-weight:500;
-  margin-bottom:20px;
-}
-.hero-badge .dot { width:6px; height:6px; background:var(--green); border-radius:50%; animation:pulse 2s infinite; }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
-
 /* Stats */
 .stats-bar { border-top:1px solid var(--border); border-bottom:1px solid var(--border); padding:28px 40px; display:flex; justify-content:center; gap:64px; flex-wrap:wrap; max-width:1200px; margin:0 auto; }
 .stats-bar .s { text-align:center; }
@@ -99,15 +97,53 @@ section { padding:100px 40px; max-width:1200px; margin:0 auto; position:relative
 h2 { font-size:clamp(28px,4vw,44px); font-weight:700; letter-spacing:-0.02em; margin-bottom:12px; line-height:1.15; }
 .section-sub { font-size:16px; color:var(--text-2); max-width:520px; margin-bottom:48px; line-height:1.7; }
 
-/* Bento grid */
-.bento { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--border); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
-.bento-cell { background:var(--bg); padding:24px; transition:background .2s; }
-.bento-cell:hover { background:var(--bg-2); }
-.bento-cell.wide { grid-column:span 2; }
-.bento-cell.tall { grid-row:span 2; }
-.bento-cell h3 { font-size:14px; font-weight:600; margin-bottom:6px; display:flex; align-items:center; gap:8px; }
-.bento-cell p { font-size:13px; color:var(--text-2); line-height:1.6; }
-.bento-cell .mono { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--text-3); margin-top:10px; }
+/* Feature blocks - each in its own card */
+.features-list { display:flex; flex-direction:column; gap:24px; }
+.feature-block {
+  display:grid; grid-template-columns:80px 1fr 1fr; gap:32px; align-items:center;
+  background:var(--bg-card); border:1px solid var(--border); border-radius:16px;
+  padding:32px; transition:border-color .2s, transform .2s;
+}
+.feature-block:hover { border-color:var(--border-hover); transform:translateY(-2px); }
+.feature-block .f-icon { font-size:40px; text-align:center; }
+.feature-block .f-content h3 { font-size:20px; font-weight:600; margin-bottom:8px; }
+.feature-block .f-content p { font-size:14px; color:var(--text-2); line-height:1.7; }
+.feature-block .f-meta { display:flex; flex-direction:column; gap:8px; }
+.feature-block .f-meta .tag { display:inline-block; font-size:11px; font-weight:600; color:var(--accent); background:var(--accent-dim); padding:4px 10px; border-radius:4px; width:fit-content; }
+.feature-block .f-meta .detail { font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-3); }
+.feature-block.reverse { direction:rtl; }
+.feature-block.reverse > * { direction:ltr; }
+@media (max-width:900px) {
+  .feature-block { grid-template-columns:1fr; gap:16px; text-align:center; }
+  .feature-block .f-icon { font-size:32px; }
+  .feature-block .f-meta { align-items:center; }
+}
+
+/* Live widget */
+.widget-section { padding:80px 40px; max-width:900px; margin:0 auto; }
+.widget-section h2 { text-align:center; font-size:clamp(28px,4vw,40px); font-weight:700; margin-bottom:12px; }
+.widget-section p { text-align:center; color:var(--text-2); margin-bottom:40px; }
+.live-widget { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.live-widget .header { background:var(--bg-2); padding:14px 20px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); }
+.live-widget .header .dot { width:10px; height:10px; border-radius:50%; }
+.live-widget .header .dot.r { background:#ef4444; }
+.live-widget .header .dot.y { background:#eab308; }
+.live-widget .header .dot.g { background:#22c55e; }
+.live-widget .header span { margin-left:auto; font-size:12px; color:var(--text-3); font-family:'JetBrains Mono',monospace; }
+.live-widget .body { padding:20px; font-family:'JetBrains Mono',monospace; font-size:13px; line-height:1.9; color:var(--text-2); min-height:280px; }
+.live-widget .body .line { display:flex; gap:10px; opacity:0; animation:fadeInLine .4s forwards; }
+.live-widget .body .prompt { color:var(--accent); user-select:none; }
+.live-widget .body .ok { color:var(--green); }
+.live-widget .body .bad { color:var(--red); }
+.live-widget .body .warn { color:var(--yellow); }
+.live-widget .body .dim { color:var(--text-3); }
+.live-widget .body .cursor { display:inline-block; width:8px; height:16px; background:var(--accent); animation:blink 1s infinite; vertical-align:middle; }
+@keyframes blink { 0%,50%{opacity:1} 51%,100%{opacity:0} }
+@keyframes fadeInLine { to { opacity:1; } }
+.live-widget .footer { padding:12px 20px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+.live-widget .footer button { background:var(--accent); color:#fff; border:none; padding:8px 16px; border-radius:6px; font-weight:600; font-size:13px; cursor:pointer; transition:opacity .15s; }
+.live-widget .footer button:hover { opacity:0.85; }
+.live-widget .footer .status { font-size:12px; color:var(--text-3); font-family:'JetBrains Mono',monospace; }
 
 /* Architecture */
 .arch { background:var(--bg-2); border:1px solid var(--border); border-radius:12px; padding:32px; font-family:'JetBrains Mono',monospace; font-size:12px; line-height:2; color:var(--text-2); overflow-x:auto; }
@@ -140,14 +176,8 @@ footer .right a:hover { color:var(--text); }
 @media (max-width:900px) {
   .hero-grid { grid-template-columns:1fr; gap:40px; }
   .hero-right { order:-1; }
-  .bento { grid-template-columns:1fr 1fr; }
-  .bento .cell.wide { grid-column:span 1; }
   .community-inner { flex-direction:column; text-align:center; }
   nav .nav-links { display:none; }
-}
-@media (max-width:600px) {
-  .bento { grid-template-columns:1fr; }
-  .stats-bar { gap:24px; }
 }
 </style>
 </head>
@@ -157,6 +187,7 @@ footer .right a:hover { color:var(--text); }
   <div class="brand"><img src="logo.png" alt=""> BladeAntivirus</div>
   <div class="nav-links">
     <a href="#features">Features</a>
+    <a href="#live">Live scan</a>
     <a href="#architecture">Architecture</a>
     <a href="#download">Download</a>
     <a href="https://github.com/blade391off/Blade-Antivirus">GitHub</a>
@@ -167,12 +198,12 @@ footer .right a:hover { color:var(--text); }
 <section class="hero">
   <div class="hero-grid">
     <div class="hero-left">
-      <div class="hero-badge"><span class="dot"></span> v1.5 released</div>
-      <h1>Malware detection<br><span class="muted">that stays out</span><br>of your way.</h1>
       <div class="green-block">
+        <span class="dot"></span>
         <span class="green-label">Open-source antivirus for Windows</span>
       </div>
-      <p style="margin-top:20px;">Hash matching, YARA rules, PE heuristics, real-time monitoring, ransomware canary protection. No cloud. No telemetry. No paywall.</p>
+      <h1>Malware detection<br><span class="muted">that stays out</span><br>of your way.</h1>
+      <p>Hash matching, YARA rules, PE heuristics, real-time monitoring, ransomware canary protection. No cloud. No telemetry. No paywall.</p>
       <div class="hero-actions">
         <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="btn btn-primary">Download v1.5</a>
         <a href="https://github.com/blade391off/Blade-Antivirus" class="btn btn-ghost">View source</a>
@@ -180,7 +211,7 @@ footer .right a:hover { color:var(--text); }
       <div class="hero-meta">
         <div class="item"><div class="val">160k+</div><div class="lbl">Hash signatures</div></div>
         <div class="item"><div class="val">60+</div><div class="lbl">YARA rules</div></div>
-        <div class="item"><div class="val">0</div><div class="lbl">False positives (45 system files)</div></div>
+        <div class="item"><div class="val">0</div><div class="lbl">False positives on 45 system files</div></div>
       </div>
     </div>
     <div class="hero-right">
@@ -212,54 +243,150 @@ footer .right a:hover { color:var(--text); }
   <div class="s"><div class="n">GPL-3.0</div><div class="l">License</div></div>
 </div>
 
+<!-- Live widget -->
+<section class="widget-section" id="live">
+  <h2>Live scan demo</h2>
+  <p>Click "Run scan" to see how BladeAntivirus analyzes files in real time.</p>
+  <div class="live-widget">
+    <div class="header">
+      <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      <span>blade — live scan</span>
+    </div>
+    <div class="body" id="scanBody">
+      <div class="line"><span class="dim">Waiting for scan...</span></div>
+    </div>
+    <div class="footer">
+      <button onclick="runScan()">▶ Run scan</button>
+      <span class="status" id="scanStatus">idle</span>
+    </div>
+  </div>
+</section>
+
+<!-- Features: separate blocks -->
 <section id="features">
   <div class="label">Features</div>
-  <h2>Everything you need.<br>Nothing you don't.</h2>
-  <p class="section-sub">A focused detection engine. No bloat, no upsells, no telemetry.</p>
-  <div class="bento">
-    <div class="cell wide">
-      <h3>Hash Database</h3>
-      <p>SHA-256 matching against 160,000+ known malware signatures. Instant detection of known samples. Updated over HTTPS with ETag caching.</p>
-      <div class="mono">160k+ entries · ~1s scan</div>
+  <h2>Every feature. Separate. Clear.</h2>
+  <p class="section-sub">No bento grid. Each capability stands on its own.</p>
+
+  <div class="features-list">
+    <div class="feature-block">
+      <div class="f-icon">🔍</div>
+      <div class="f-content">
+        <h3>Hash Database</h3>
+        <p>SHA-256 matching against 160,000+ known malware signatures. Instant detection of known samples. Updated over HTTPS with ETag caching.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">160k+ entries</span>
+        <span class="detail">~1ms per file</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>YARA Rules</h3>
-      <p>60+ rules: families, loaders, stealers, ransomware, APTs, CVEs. Custom include resolver.</p>
-      <div class="mono">60+ rules</div>
+
+    <div class="feature-block reverse">
+      <div class="f-icon">📋</div>
+      <div class="f-content">
+        <h3>YARA Rules</h3>
+        <p>60+ rules covering families, loaders, stealers, ransomware, APTs, CVEs. Custom include resolver handles relative paths. Broken rules are skipped, not fatal.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">60+ rules</span>
+        <span class="detail">aggregator-first compile</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>PE Analysis</h3>
-      <p>Section entropy, imports, entry-point, packer detection, structural anomalies.</p>
+
+    <div class="feature-block">
+      <div class="f-icon">🔬</div>
+      <div class="f-content">
+        <h3>PE Analysis</h3>
+        <p>Section entropy, import analysis, entry-point checks, packer detection, structural anomalies. Combined with YARA for final verdict.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">heuristic scoring</span>
+        <span class="detail">threshold-based</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>Real-Time</h3>
-      <p>ReadDirectoryChangesW monitoring. Bounded queue, priority, settle delay, excluded dirs.</p>
-      <div class="mono">Memory + Filesystem</div>
+
+    <div class="feature-block reverse">
+      <div class="f-icon">👁️</div>
+      <div class="f-content">
+        <h3>Real-Time Monitoring</h3>
+        <p>File system watching via ReadDirectoryChangesW. Bounded queue (256), settle delay (750ms), priority scheduling, excluded system directories.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">Memory + FS</span>
+        <span class="detail">bounded queue</span>
+      </div>
     </div>
-    <div class="cell wide">
-      <h3>Ransomware Canary</h3>
-      <p>Hidden decoy files in Documents, Desktop, Pictures. Any modification triggers instant alert. Catches zero-day ransomware by behavior, not signature.</p>
+
+    <div class="feature-block">
+      <div class="f-icon">🔒</div>
+      <div class="f-content">
+        <h3>Encrypted Quarantine</h3>
+        <p>Files moved to isolated storage, encrypted with DPAPI (bound to user profile). Restore or permanently delete. Full manifest tracking.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">DPAPI encrypted</span>
+        <span class="detail">user-bound key</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>Quarantine</h3>
-      <p>DPAPI-encrypted. Restore or delete. Full manifest tracking.</p>
+
+    <div class="feature-block reverse">
+      <div class="f-icon">🛡️</div>
+      <div class="f-content">
+        <h3>Ransomware Canary</h3>
+        <p>Hidden decoy files in Documents, Desktop, Pictures. Any modification triggers instant alert. Catches zero-day ransomware by behavior, not signature.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">behavioral</span>
+        <span class="detail">zero-day catch</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>Self-Protection</h3>
-      <p>Process DACL, file protection, watchdog. Prevents termination and tampering.</p>
-      <div class="mono">Anti-tamper</div>
+
+    <div class="feature-block">
+      <div class="f-icon">🧠</div>
+      <div class="f-content">
+        <h3>Memory Scanner</h3>
+        <p>Scans process memory every 30s for Mimikatz, Cobalt Strike, meterpreter, shellcode, and other indicators. Reports PID and process name.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">every 30s</span>
+        <span class="detail">ReadProcessMemory</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>Memory Scanner</h3>
-      <p>Scans process memory for Mimikatz, Cobalt Strike, meterpreter, shellcode every 30s.</p>
+
+    <div class="feature-block reverse">
+      <div class="f-icon">🛡️</div>
+      <div class="f-content">
+        <h3>Self-Protection</h3>
+        <p>Process DACL denies termination/injection to everyone except SYSTEM and Administrators. EXE file protected from deletion. Watchdog re-applies every 10s.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">anti-tamper</span>
+        <span class="detail">DACL + watchdog</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>Signature Check</h3>
-      <p>Authenticode (embedded + catalog). Trusted binaries not flagged.</p>
+
+    <div class="feature-block">
+      <div class="f-icon">✅</div>
+      <div class="f-content">
+        <h3>Signature Verification</h3>
+        <p>Authenticode (embedded + catalog). Trusted binaries from Microsoft, Google, DigiCert etc. are not flagged. Reduces false positives.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">WinVerifyTrust</span>
+        <span class="detail">catalog + embedded</span>
+      </div>
     </div>
-    <div class="cell">
-      <h3>Scan Cache</h3>
-      <p>Cached by path, size, mtime. Repeat scans near-instant.</p>
+
+    <div class="feature-block reverse">
+      <div class="f-icon">📊</div>
+      <div class="f-content">
+        <h3>Scan Cache</h3>
+        <p>Results cached by path, size, mtime. Repeat scans near-instant. Saves hours on full drive scans.</p>
+      </div>
+      <div class="f-meta">
+        <span class="tag">path+size+mtime</span>
+        <span class="detail">near-instant repeat</span>
+      </div>
     </div>
   </div>
 </section>
@@ -304,33 +431,62 @@ Nothing matched             →  <span class="green">CLEAN</span></div>
   </div>
 </footer>
 
-<style>
-.green-block {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  background: rgba(34,197,94,0.08);
-  border: 1px solid rgba(34,197,94,0.3);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  padding: 10px 20px;
-  border-radius: 8px;
-  margin-bottom: 20px;
+<script>
+// Live scan widget
+const scanLines = [
+  { text: '$ blade scan C:\\Users\\test\\Downloads', cls: 'prompt', delay: 0 },
+  { text: 'Scanning 847 files...', cls: 'dim', delay: 400 },
+  { text: '✓ notepad.exe — CLEAN', cls: 'ok', delay: 800 },
+  { text: '✓ calc.exe — CLEAN', cls: 'ok', delay: 1100 },
+  { text: '✗ payload.exe — MALICIOUS (hash match)', cls: 'bad', delay: 1500 },
+  { text: '⚠ unknown.dll — SUSPICIOUS (YARA: SmokeLoader)', cls: 'warn', delay: 1900 },
+  { text: '✓ explorer.exe — CLEAN', cls: 'ok', delay: 2200 },
+  { text: '✓ chrome.exe — CLEAN', cls: 'ok', delay: 2500 },
+  { text: '✗ trojan.exe — MALICIOUS (YARA: Emotet)', cls: 'bad', delay: 2900 },
+  { text: '─────────────────────', cls: 'dim', delay: 3200 },
+  { text: 'Checked: 847 · Malicious: 2 · Suspicious: 1', cls: 'dim', delay: 3500 },
+  { text: 'Time: 2.3s · Cache: 412 hits', cls: 'dim', delay: 3800 },
+];
+
+function runScan() {
+  const body = document.getElementById('scanBody');
+  const status = document.getElementById('scanStatus');
+  body.innerHTML = '';
+  status.textContent = 'scanning...';
+  let i = 0;
+  function addLine() {
+    if (i >= scanLines.length) {
+      status.textContent = 'done';
+      const cursor = document.createElement('div');
+      cursor.className = 'line';
+      cursor.innerHTML = '<span class="prompt">$</span> <span class="cursor"></span>';
+      body.appendChild(cursor);
+      return;
+    }
+    const l = scanLines[i];
+    setTimeout(() => {
+      const div = document.createElement('div');
+      div.className = 'line';
+      div.style.animationDelay = '0s';
+      div.innerHTML = '<span class="' + l.cls + '">' + l.text + '</span>';
+      body.appendChild(div);
+      body.scrollTop = body.scrollHeight;
+      i++;
+      addLine();
+    }, i === 0 ? l.delay : (scanLines[i].delay - scanLines[i-1].delay));
+  }
+  addLine();
 }
-.green-label {
-  font-size: 15px;
-  font-weight: 600;
-  color: #4ade80;
-  letter-spacing: 0.02em;
-}
-.green-block .dot {
-  width: 8px; height: 8px;
-  background: #22c55e;
-  border-radius: 50%;
-  box-shadow: 0 0 8px rgba(34,197,94,0.6);
-  animation: pulse 2s infinite;
-}
-</style>
+
+// Auto-run on load
+setTimeout(runScan, 800);
+
+// Scroll animations
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+}, { threshold: 0.1 });
+document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
+</script>
 
 </body>
 </html>
