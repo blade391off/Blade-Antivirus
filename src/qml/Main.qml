@@ -1017,6 +1017,9 @@ ApplicationWindow {
                                     { name: "Real-time protection",
                                       desc: "Main toggle for protection state.",
                                       key: "realtime" },
+                                    { name: "Ransomware canary",
+                                      desc: "Drop hidden decoy files and alert on tampering.",
+                                      key: "canary" },
                                     { name: "Automatic updates",
                                       desc: "Allow automatic database updates.",
                                       key: "updates" }
@@ -1064,6 +1067,10 @@ ApplicationWindow {
                                             onToggled: {
                                                 if (modelData.key === "realtime")
                                                     antivirusController.setRealtimeProtectionEnabled(checked)
+                                                else if (modelData.key === "canary") {
+                                                    if (checked) canaryProtection.start()
+                                                    else canaryProtection.stop()
+                                                }
                                                 else
                                                     root.automaticUpdates = checked
                                             }

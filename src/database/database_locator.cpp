@@ -114,17 +114,21 @@ namespace blade::database
 
     std::filesystem::path locateHashes()
     {
+        // Prefer SQLite database, fall back to text.
         for (const auto& directory :
              { userDatabaseDir(), bundledDatabaseDir(), sourceDatabaseDir() })
         {
             if (directory.empty())
                 continue;
 
-            const std::filesystem::path candidate =
-                directory / "hashes.txt";
+            for (const char* name : { "hashes.db", "hashes.txt" })
+            {
+                const std::filesystem::path candidate =
+                    directory / name;
 
-            if (isUsableDatabase(candidate))
-                return candidate;
+                if (isUsableDatabase(candidate))
+                    return candidate;
+            }
         }
 
         return {};
@@ -137,6 +141,6 @@ namespace blade::database
         if (directory.empty())
             return {};
 
-        return directory / "hashes.txt";
+        return directory / "hashes.db";
     }
 }

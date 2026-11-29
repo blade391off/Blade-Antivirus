@@ -14,7 +14,9 @@
       "binaryDir": "${sourceDir}/out/build/${presetName}",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "D:/Qt/Tools/mingw1310_64/bin/gcc.exe",
-        "CMAKE_CXX_COMPILER": "D:/Qt/Tools/mingw1310_64/bin/g++.exe",
+        "CMAKE_CXX_COMPILER": "D:/Qt/Tools/mingw1310_64/bin/x86_64-w64-mingw32-c++.exe",
+        "CMAKE_AR": "D:/Qt/Tools/mingw1310_64/bin/x86_64-w64-mingw32-gcc-ar.exe",
+        "CMAKE_RANLIB": "D:/Qt/Tools/mingw1310_64/bin/x86_64-w64-mingw32-gcc-ranlib.exe",
         "CMAKE_MAKE_PROGRAM": "D:/Qt/Tools/mingw1310_64/bin/mingw32-make.exe",
         "CMAKE_PREFIX_PATH": "D:/Qt/6.12.0/mingw_64",
         "Qt6_DIR": "D:/Qt/6.12.0/mingw_64/lib/cmake/Qt6",

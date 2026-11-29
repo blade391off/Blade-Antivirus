@@ -17,6 +17,8 @@ class AntivirusController final : public QObject
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(bool databaseAvailable READ databaseAvailable NOTIFY databaseAvailableChanged)
     Q_PROPERTY(QStringList exclusions READ exclusions NOTIFY exclusionsChanged)
+    Q_PROPERTY(QStringList whitelistPaths READ whitelistPaths NOTIFY whitelistPathsChanged)
+    Q_PROPERTY(QStringList whitelistHashes READ whitelistHashes NOTIFY whitelistHashesChanged)
     Q_PROPERTY(bool scheduledScanEnabled READ scheduledScanEnabled NOTIFY scheduledScanEnabledChanged)
     Q_PROPERTY(int scheduledScanIntervalMinutes READ scheduledScanIntervalMinutes NOTIFY scheduledScanIntervalMinutesChanged)
     Q_PROPERTY(RealtimeProtection* realtimeProtection READ realtimeProtection CONSTANT)
@@ -31,6 +33,8 @@ public:
     RealtimeProtection* realtimeProtection() { return &m_realtimeProtection; }
 
     QStringList exclusions() const;
+    QStringList whitelistPaths() const;
+    QStringList whitelistHashes() const;
     bool scheduledScanEnabled() const;
     int scheduledScanIntervalMinutes() const;
 
@@ -48,6 +52,13 @@ public:
     Q_INVOKABLE void addExclusion(const QString& path);
     Q_INVOKABLE void removeExclusion(const QString& path);
     Q_INVOKABLE void clearExclusions();
+
+    Q_INVOKABLE void addToWhitelist(const QString& path);
+    Q_INVOKABLE void removeFromWhitelist(const QString& path);
+    Q_INVOKABLE void clearWhitelist();
+    Q_INVOKABLE void addHashToWhitelist(const QString& hash);
+    Q_INVOKABLE void removeHashFromWhitelist(const QString& hash);
+    Q_INVOKABLE bool isWhitelisted(const QString& path, const QString& sha256) const;
 
     // Quarantine management.
     Q_INVOKABLE bool quarantineFile(const QString& path);
@@ -69,6 +80,8 @@ signals:
     void scanningChanged();
     void databaseAvailableChanged();
     void exclusionsChanged();
+    void whitelistPathsChanged();
+    void whitelistHashesChanged();
     void scheduledScanEnabledChanged();
     void scheduledScanIntervalMinutesChanged();
     void threatDetected(const QString& path, const QString& verdict, const QString& details);
@@ -132,6 +145,8 @@ private:
     bool m_databaseAvailable = false; // GUI thread only
 
     QStringList m_exclusions;
+    QStringList m_whitelistPaths;
+    QStringList m_whitelistHashes;
     bool m_scheduledScanEnabled = false;
     int m_scheduledScanIntervalMinutes = 60;
 

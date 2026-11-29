@@ -453,7 +453,7 @@ namespace
                         catalogInfo.cbCalculatedFileHash =
                             hashSize;
 
-                        catalogInfo.hCatAdmin = admin;
+                        // hCatAdmin not available in all SDK versions; NULL is fine.
 
                         WINTRUST_DATA data{};
                         data.dwUnionChoice =

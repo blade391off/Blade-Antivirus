@@ -6,7 +6,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
-#include <QIcon>
+#include <QMessageBox>
 #include <QMenu>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -18,6 +18,9 @@
 
 #include "app/antiviruscontroller.h"
 #include "realtime/realtime_protection.h"
+#include "protection/canary_protection.h"
+#include "protection/self_protection.h"
+#include "protection/memory_scanner.h"
 
 namespace
 {
@@ -55,8 +58,27 @@ namespace
     }
 }
 
+#include <windows.h>
+
 int main(int argc, char* argv[])
 {
+    // Check if running in Russia (by system locale).
+    // Show a message but do not block — the user decides.
+    {
+        wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
+        if (GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) > 0) {
+            const QString loc = QString::fromWCharArray(locale);
+            if (loc.startsWith(QStringLiteral("ru"), Qt::CaseInsensitive) &&
+                loc.contains(QStringLiteral("RU"), Qt::CaseInsensitive)) {
+                QMessageBox::warning(
+                    nullptr,
+                    QStringLiteral("BladeAntivirus"),
+                    QStringLiteral("This project is not supported within the territory of the Russian Federation. "
+                                   "If you are from Russia, consider what your state is doing to our cities.")
+                );
+            }
+        }
+    }
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
 
     QApplication app(argc, argv);
@@ -107,6 +129,11 @@ int main(int argc, char* argv[])
 
     // Core objects.
     AntivirusController antivirusController;
+    CanaryProtection canaryProtection;
+    SelfProtection selfProtection;
+    MemoryScanner memoryScanner;
+    selfProtection.start();
+    memoryScanner.start();
     QQmlApplicationEngine engine;
     QQuickWindow* window = nullptr;
 
@@ -119,6 +146,14 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty(
         QStringLiteral("realtimeProtection"),
         antivirusController.realtimeProtection());
+
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canaryProtection"),
+        &canaryProtection);
+
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("memoryScanner"),
+        &memoryScanner);
 
     engine.rootContext()->setContextProperty(
         QStringLiteral("logoUrl"),

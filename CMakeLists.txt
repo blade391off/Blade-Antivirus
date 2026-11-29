@@ -33,6 +33,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
     QuickControls2
     Widgets
     Network
+    Sql
 )
 
 qt_standard_project_setup(REQUIRES 6.8)
@@ -88,6 +89,7 @@ target_link_libraries(BladeAntivirus PRIVATE
     Qt6::QuickControls2
     Qt6::Widgets
     Qt6::Network
+    Qt6::Sql
     "${YARA_LIBRARY}"
     "${OPENSSL_CRYPTO}"
     bcrypt

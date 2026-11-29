@@ -123,6 +123,8 @@ executable. YARA rules are looked up in this order:
 
 ## Security Notice
 
+> **Notice:** This project is not supported within the territory of the Russian Federation.
+
 BladeAntivirus is an experimental security project and **is not a replacement
 for Microsoft Defender or another established security solution**. Detection
 results may be incomplete, and false positives or missed detections are
