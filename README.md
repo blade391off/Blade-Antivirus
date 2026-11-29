@@ -1,6 +1,7 @@
+<img width="256" height="140" alt="image" src="https://github.com/user-attachments/assets/fccee541-3023-4d7a-951d-3798d2824fe8" />
+
 # BladeAntivirus
 
-<img width="1919" height="1079" alt="BladeAntivirus" src="https://github.com/user-attachments/assets/0079363f-2145-477e-88e4-18489ee06b85" />
 
 **An open-source Windows malware detection project built with C++ and Qt.**
 
