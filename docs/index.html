@@ -7,126 +7,133 @@
 <meta name="description" content="Open-source malware scanner for Windows. Hash matching, YARA rules, PE analysis, real-time monitoring, ransomware protection. Built in C++/Qt.">
 <link rel="icon" href="logo.png">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
 
 :root {
-  --bg: #09090b;
-  --bg-elevated: #111113;
-  --bg-card: #18181b;
-  --border: #27272a;
-  --border-hover: #3f3f46;
-  --text: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-tertiary: #71717a;
-  --accent: #3b82f6;
-  --accent-dim: rgba(59,130,246,0.1);
-  --green: #22c55e;
-  --red: #ef4444;
-  --yellow: #eab308;
-  --radius: 12px;
-  --radius-lg: 16px;
+  --bg: #0a0a0a;
+  --bg-2: #111111;
+  --bg-card: #161616;
+  --border: #262626;
+  --border-hover: #404040;
+  --text: #ededed;
+  --text-2: #a3a3a3;
+  --text-3: #525252;
+  --accent: #ffffff;
+  --accent-dim: rgba(255,255,255,0.06);
+  --green: #4ade80;
+  --red: #f87171;
+  --yellow: #fbbf24;
 }
 * { margin:0; padding:0; box-sizing:border-box; }
-html { scroll-behavior: smooth; }
-body { font-family:'Inter',system-ui,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+html { scroll-behavior:smooth; }
+body { font-family:'Inter',system-ui,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
 
 /* Nav */
-nav { position:fixed; top:0; left:0; right:0; z-index:100; padding:16px 32px; display:flex; align-items:center; justify-content:space-between; background:rgba(9,9,11,0.7); backdrop-filter:blur(20px); border-bottom:1px solid var(--border); }
-nav .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; color:var(--text); }
-nav .brand img { width:28px; height:28px; border-radius:6px; }
-nav .nav-links { display:flex; align-items:center; gap:32px; }
-nav .nav-links a { color:var(--text-secondary); font-size:14px; font-weight:500; transition:color .2s; }
+nav { position:fixed; top:0; left:0; right:0; z-index:100; padding:14px 40px; display:flex; align-items:center; justify-content:space-between; background:rgba(10,10,10,0.8); backdrop-filter:blur(20px); border-bottom:1px solid var(--border); }
+nav .brand { display:flex; align-items:center; gap:12px; }
+nav .brand img { height:28px; width:auto; filter:invert(1); }
+nav .brand span { font-weight:600; font-size:16px; letter-spacing:-0.01em; }
+nav .nav-links { display:flex; gap:28px; }
+nav .nav-links a { color:var(--text-2); font-size:14px; font-weight:500; transition:color .15s; }
 nav .nav-links a:hover { color:var(--text); text-decoration:none; }
-nav .nav-cta { background:var(--text); color:var(--bg); padding:8px 18px; border-radius:8px; font-weight:600; font-size:14px; transition:opacity .2s; }
+nav .nav-cta { background:var(--text); color:var(--bg); padding:8px 18px; border-radius:6px; font-weight:600; font-size:13px; transition:opacity .15s; }
 nav .nav-cta:hover { opacity:0.85; text-decoration:none; }
 
 /* Hero */
-.hero { min-height:100vh; display:flex; flex-direction:column; justify-content:center; padding:120px 32px 80px; max-width:1200px; margin:0 auto; position:relative; }
-.hero-grid { display:grid; grid-template-columns:1fr 1fr; gap:64px; align-items:center; }
-.hero-left h1 { font-size:clamp(42px,6vw,72px); font-weight:800; line-height:1.05; letter-spacing:-0.03em; margin-bottom:24px; }
-.hero-left h1 .dim { color:var(--text-tertiary); }
-.hero-left p { font-size:18px; color:var(--text-secondary); max-width:480px; margin-bottom:32px; line-height:1.7; }
-.hero-buttons { display:flex; gap:12px; flex-wrap:wrap; }
-.btn { display:inline-flex; align-items:center; gap:8px; padding:12px 24px; border-radius:8px; font-weight:600; font-size:15px; transition:all .15s; border:none; cursor:pointer; }
+.hero { padding:160px 40px 100px; max-width:1100px; margin:0 auto; }
+.hero-grid { display:grid; grid-template-columns:1.1fr 0.9fr; gap:80px; align-items:center; }
+.hero h1 { font-size:clamp(44px,5.5vw,68px); font-weight:800; line-height:1.05; letter-spacing:-0.04em; margin-bottom:20px; }
+.hero h1 .muted { color:var(--text-3); }
+.hero p { font-size:17px; color:var(--text-2); max-width:460px; margin-bottom:32px; line-height:1.7; }
+.hero-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:12px 22px; border-radius:6px; font-weight:600; font-size:14px; transition:all .15s; border:none; cursor:pointer; }
 .btn-primary { background:var(--text); color:var(--bg); }
 .btn-primary:hover { opacity:0.85; transform:translateY(-1px); }
-.btn-ghost { background:transparent; color:var(--text-secondary); border:1px solid var(--border); }
-.btn-ghost:hover { border-color:var(--border-hover); color:var(--text); }
-.hero-right { position:relative; }
-.hero-card { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:24px; font-family:'JetBrains Mono',monospace; font-size:13px; color:var(--text-secondary); line-height:1.8; }
-.hero-card .line { display:flex; gap:12px; }
-.hero-card .prompt { color:var(--accent); }
-.hero-card .ok { color:var(--green); }
-.hero-card .warn { color:var(--yellow); }
-.hero-card .err { color:var(--red); }
-.hero-card .dim { color:var(--text-tertiary); }
-.hero-stats { display:flex; gap:32px; margin-top:48px; padding-top:32px; border-top:1px solid var(--border); }
-.hero-stats .stat .num { font-size:28px; font-weight:700; }
-.hero-stats .stat .label { font-size:13px; color:var(--text-tertiary); }
+.btn-outline { background:transparent; color:var(--text-2); border:1px solid var(--border); }
+.btn-outline:hover { border-color:var(--border-hover); color:var(--text); }
+.hero-terminal { background:var(--bg-card); border:1px solid var(--border); border-radius:8px; padding:20px; font-family:'JetBrains Mono',monospace; font-size:12px; line-height:1.9; color:var(--text-2); }
+.hero-terminal .line { display:flex; gap:10px; }
+.hero-terminal .prompt { color:var(--text-3); user-select:none; }
+.hero-terminal .ok { color:var(--green); }
+.hero-terminal .bad { color:var(--red); }
+.hero-terminal .warn { color:var(--yellow); }
+.hero-terminal .dim { color:var(--text-3); }
+.hero-meta { display:flex; gap:32px; margin-top:40px; padding-top:24px; border-top:1px solid var(--border); }
+.hero-meta .item .val { font-size:24px; font-weight:700; }
+.hero-meta .item .lbl { font-size:12px; color:var(--text-3); margin-top:2px; }
+
+/* Stats bar */
+.stats-bar { border-top:1px solid var(--border); border-bottom:1px solid var(--border); padding:32px 40px; display:flex; justify-content:center; gap:80px; flex-wrap:wrap; max-width:1200px; margin:0 auto; }
+.stats-bar .s { text-align:center; }
+.stats-bar .s .n { font-size:32px; font-weight:700; }
+.stats-bar .s .l { font-size:12px; color:var(--text-3); margin-top:4px; text-transform:uppercase; letter-spacing:0.05em; }
 
 /* Section */
-section { padding:120px 32px; max-width:1200px; margin:0 auto; }
-.section-label { font-size:13px; font-weight:600; color:var(--accent); text-transform:uppercase; letter-spacing:0.1em; margin-bottom:12px; }
-.section-title { font-size:clamp(32px,4vw,48px); font-weight:700; letter-spacing:-0.02em; margin-bottom:16px; }
-.section-desc { font-size:18px; color:var(--text-secondary); max-width:600px; margin-bottom:64px; }
+section { padding:100px 40px; max-width:1200px; margin:0 auto; }
+.label { font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.12em; margin-bottom:16px; }
+h2 { font-size:clamp(28px,3.5vw,40px); font-weight:700; letter-spacing:-0.02em; margin-bottom:12px; }
+.section-sub { font-size:16px; color:var(--text-2); max-width:520px; margin-bottom:48px; }
 
-/* Bento grid */
-.bento { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
-.bento .cell { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:28px; transition:border-color .2s; }
-.bento .cell:hover { border-color:var(--border-hover); }
-.bento .cell.wide { grid-column:span 2; }
-.bento .cell.tall { grid-row:span 2; }
-.bento .cell .icon { font-size:24px; margin-bottom:16px; }
-.bento .cell h3 { font-size:16px; font-weight:600; margin-bottom:6px; }
-.bento .cell p { font-size:14px; color:var(--text-secondary); line-height:1.6; }
-.bento .cell .tag { display:inline-block; font-size:11px; font-weight:600; color:var(--accent); background:var(--accent-dim); padding:3px 8px; border-radius:4px; margin-top:12px; }
+/* Bento */
+.bento { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--border); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; }
+.bento-cell { background:var(--bg); padding:24px; transition:background .2s; }
+.bento-cell:hover { background:var(--bg-2); }
+.bento-cell.wide { grid-column:span 2; }
+.bento-cell h3 { font-size:14px; font-weight:600; margin-bottom:6px; display:flex; align-items:center; gap:8px; }
+.bento-cell p { font-size:13px; color:var(--text-2); line-height:1.6; }
+.bento-cell .mono { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--text-3); margin-top:10px; }
 
 /* Architecture */
-.arch-block { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:32px; font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-secondary); line-height:1.8; overflow-x:auto; }
+.arch { background:var(--bg-2); border:1px solid var(--border); border-radius:var(--radius-lg); padding:32px; font-family:'JetBrains Mono',monospace; font-size:12px; line-height:2; color:var(--text-2); overflow-x:auto; }
+.arch .comment { color:var(--text-3); }
+.arch .red { color:var(--red); }
+.arch .yellow { color:var(--yellow); }
+.arch .green { color:var(--green); }
 
 /* Download */
-.download-section { text-align:center; padding:120px 32px; }
-.download-section h2 { font-size:clamp(32px,4vw,48px); font-weight:700; margin-bottom:16px; }
-.download-section p { color:var(--text-secondary); margin-bottom:32px; max-width:500px; margin-left:auto; margin-right:auto; }
-.download-note { font-size:13px; color:var(--text-tertiary); margin-top:16px; }
+.download { text-align:center; padding:100px 40px; border-top:1px solid var(--border); }
+.download h2 { font-size:clamp(28px,3.5vw,40px); font-weight:700; margin-bottom:12px; }
+.download p { color:var(--text-2); margin-bottom:32px; }
+.download .note { font-size:12px; color:var(--text-3); margin-top:16px; }
 
 /* Community */
-.community-section { padding:80px 32px; text-align:center; }
-.community-section h2 { font-size:32px; margin-bottom:24px; }
-.community-links { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-.community-links a { background:var(--bg-card); border:1px solid var(--border); padding:12px 24px; border-radius:8px; color:var(--text); font-weight:500; font-size:14px; transition:border-color .2s; }
-.community-links a:hover { border-color:var(--accent); text-decoration:none; }
+.community { padding:80px 40px; border-top:1px solid var(--border); }
+.community-inner { max-width:1200px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:24px; }
+.community h2 { font-size:24px; font-weight:600; }
+.community .links { display:flex; gap:8px; }
+.community .links a { background:var(--bg-card); border:1px solid var(--border); padding:10px 20px; border-radius:6px; color:var(--text-2); font-size:14px; font-weight:500; transition:border-color .15s,color .15s; }
+.community .links a:hover { border-color:var(--border-hover); color:var(--text); text-decoration:none; }
 
 /* Footer */
-footer { padding:48px 32px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; max-width:1200px; margin:0 auto; flex-wrap:wrap; gap:16px; }
-footer .left { color:var(--text-tertiary); font-size:13px; }
-footer .right { display:flex; gap:24px; }
-footer .right a { color:var(--text-tertiary); font-size:13px; }
+footer { padding:32px 40px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; max-width:1200px; margin:0 auto; flex-wrap:wrap; gap:16px; }
+footer .left { color:var(--text-3); font-size:13px; }
+footer .right { display:flex; gap:20px; }
+footer .right a { color:var(--text-3); font-size:13px; }
 footer .right a:hover { color:var(--text); }
 
-/* Fade in on scroll */
-.fade-in { opacity:0; transform:translateY(24px); transition:opacity .6s ease, transform .6s ease; }
-.fade-in.visible { opacity:1; transform:translateY(0); }
-
-@media (max-width:768px) {
-  .hero-grid { grid-template-columns:1fr; gap:40px; }
+@media (max-width:900px) {
+  .hero-grid { grid-template-columns:1fr; gap:48px; }
   .hero-right { order:-1; }
-  .bento { grid-template-columns:1fr; }
+  .bento { grid-template-columns:1fr 1fr; }
   .bento .cell.wide { grid-column:span 1; }
+  .community-inner { flex-direction:column; text-align:center; }
   nav .nav-links { display:none; }
-  .hero-stats { gap:20px; }
+}
+@media (max-width:600px) {
+  .bento { grid-template-columns:1fr; }
+  .stats-bar { gap:32px; }
 }
 </style>
 </head>
 <body>
 
 <nav>
-  <div class="brand"><img src="logo.png" alt="Blade"> BladeAntivirus</div>
+  <div class="brand"><img src="logo.png" alt="">BladeAntivirus</div>
   <div class="nav-links">
     <a href="#features">Features</a>
     <a href="#architecture">Architecture</a>
     <a href="#download">Download</a>
-    <a href="https://github.com/blade391off/Blade-Antivirus">GitHub</a>
+    <a href="https://github.com/blade391off/Blade-Antivirus">Source</a>
   </div>
   <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="nav-cta">Download</a>
 </nav>
@@ -134,114 +141,115 @@ footer .right a:hover { color:var(--text); }
 <section class="hero">
   <div class="hero-grid">
     <div class="hero-left">
-      <h1>Malware detection<br><span class="dim">that doesn't</span><br>slow you down.</h1>
-      <p>Open-source Windows antivirus built with C++ and Qt. Hash matching, YARA rules, PE analysis, real-time monitoring, ransomware canary protection. No cloud. No telemetry. No paywall.</p>
-      <div class="hero-buttons">
+      <h1>Malware detection<br><span class="muted">that stays out</span><br>of your way.</h1>
+      <p>Open-source antivirus for Windows. Hash matching, YARA rules, PE heuristics, real-time monitoring, ransomware canary protection. No cloud. No telemetry. No paywall.</p>
+      <div class="hero-actions">
         <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="btn btn-primary">Download v1.5</a>
-        <a href="https://github.com/blade391off/Blade-Antivirus" class="btn btn-ghost">View source</a>
+        <a href="https://github.com/blade391off/Blade-Antivirus" class="btn btn-outline">GitHub</a>
       </div>
-      <div class="hero-stats">
-        <div class="stat"><div class="num">160k+</div><div class="label">Hash signatures</div></div>
-        <div class="stat"><div class="num">60+</div><div class="label">YARA rules</div></div>
-        <div class="stat"><div class="num">0</div><div class="label">False positives on 45 system files</div></div>
+      <div class="hero-meta">
+        <div class="item"><div class="val">160k+</div><div class="lbl">Hash signatures</div></div>
+        <div class="item"><div class="val">60+</div><div class="lbl">YARA rules</div></div>
+        <div class="item"><div class="val">0</div><div class="lbl">False positives (45 system files)</div></div>
       </div>
     </div>
     <div class="hero-right">
-      <div class="hero-card">
+      <div class="hero-terminal">
         <div class="line"><span class="prompt">$</span> blade scan C:\Users\test\Downloads</div>
         <div class="line"><span class="dim">Scanning 847 files...</span></div>
         <div class="line"><span class="ok">✓</span> notepad.exe — CLEAN</div>
         <div class="line"><span class="ok">✓</span> calc.exe — CLEAN</div>
-        <div class="line"><span class="err">✗</span> payload.exe — MALICIOUS (hash match)</div>
+        <div class="line"><span class="bad">✗</span> payload.exe — MALICIOUS (hash match)</div>
         <div class="line"><span class="warn">⚠</span> unknown.dll — SUSPICIOUS (YARA: SmokeLoader)</div>
         <div class="line"><span class="dim">─────────────────────</span></div>
-        <div class="line"><span class="dim">Checked: 847 | Malicious: 1 | Suspicious: 1</span></div>
-        <div class="line"><span class="dim">Time: 2.3s | Cache: 412 hits</span></div>
+        <div class="line"><span class="dim">Checked: 847 · Malicious: 1 · Suspicious: 1</span></div>
+        <div class="line"><span class="dim">Time: 2.3s · Cache: 412 hits</span></div>
       </div>
     </div>
   </div>
 </section>
 
+<div class="stats-bar">
+  <div class="s"><div class="n">160k+</div><div class="l">Hash signatures</div></div>
+  <div class="s"><div class="n">60+</div><div class="l">YARA rules</div></div>
+  <div class="s"><div class="n">0</div><div class="l">False positives</div></div>
+  <div class="s"><div class="n">~1s</div><div class="l">Scan 45 files</div></div>
+  <div class="s"><div class="n">GPL-3.0</div><div class="l">License</div></div>
+</div>
+
 <section id="features">
-  <div class="section-label">Features</div>
-  <h2 class="section-title">Everything you need. Nothing you don't.</h2>
-  <p class="section-desc">A focused detection engine. No bloat, no upsells, no telemetry.</p>
-  <div class="bento fade-in">
+  <div class="label">Features</div>
+  <h2>Everything you need.<br>Nothing you don't.</h2>
+  <p class="section-sub">A focused detection engine. No bloat, no upsells, no telemetry.</p>
+  <div class="bento">
     <div class="cell wide">
-      <div class="icon">🔍</div>
       <h3>Hash Database</h3>
       <p>SHA-256 matching against 160,000+ known malware signatures. Instant detection of known samples. Updated over HTTPS with ETag caching.</p>
-      <span class="tag">160k+ entries</span>
+      <div class="mono">160k+ entries · ~1s scan</div>
     </div>
     <div class="cell">
-      <div class="icon">📋</div>
       <h3>YARA Rules</h3>
-      <p>60+ rules covering families, loaders, stealers, ransomware, APTs. Custom include resolver handles relative paths.</p>
-      <span class="tag">60+ rules</span>
+      <p>60+ rules: families, loaders, stealers, ransomware, APTs, CVEs. Custom include resolver.</p>
+      <div class="mono">60+ rules</div>
     </div>
     <div class="cell">
-      <div class="icon">🔬</div>
       <h3>PE Analysis</h3>
-      <p>Section entropy, import analysis, entry-point checks, packer detection. Scores combined with YARA for verdict.</p>
-    </div>
-    <div class="cell tall">
-      <div class="icon">👁️</div>
-      <h3>Real-Time Monitoring</h3>
-      <p>File system watching via ReadDirectoryChangesW. Bounded queue (256), settle delay (750ms), priority scheduling. Excluded system directories.</p>
-      <p style="margin-top:12px;">Memory scanner checks running processes every 30s for Mimikatz, Cobalt Strike, meterpreter, shellcode.</p>
-      <span class="tag">Memory + Filesystem</span>
+      <p>Section entropy, imports, entry-point, packers, structural anomalies. Combined with YARA for verdict.</p>
     </div>
     <div class="cell">
-      <div class="icon">🔒</div>
-      <h3>Quarantine</h3>
-      <p>Files encrypted with DPAPI, moved to isolated storage. Restore or permanently delete. Full manifest.</p>
-    </div>
-    <div class="cell">
-      <div class="icon">🛡️</div>
-      <h3>Ransomware Canary</h3>
-      <p>Hidden decoy files in Documents, Desktop, Pictures. Any modification triggers instant alert. Catches zero-day ransomware.</p>
+      <h3>Real-Time</h3>
+      <p>ReadDirectoryChangesW monitoring. Bounded queue, priority, settle delay, excluded dirs.</p>
+      <div class="mono">Memory + Filesystem</div>
     </div>
     <div class="cell wide">
-      <div class="icon">🔐</div>
+      <h3>Ransomware Canary</h3>
+      <p>Hidden decoy files in Documents, Desktop, Pictures. Any modification triggers instant alert. Catches zero-day ransomware by behavior, not signature.</p>
+    </div>
+    <div class="cell">
+      <h3>Quarantine</h3>
+      <p>DPAPI-encrypted. Restore or delete. Full manifest tracking.</p>
+    </div>
+    <div class="cell">
       <h3>Self-Protection</h3>
-      <p>Process DACL denies termination/injection to everyone except SYSTEM and Administrators. EXE file protected from deletion. Watchdog re-applies every 10 seconds.</p>
-      <span class="tag">Anti-tamper</span>
+      <p>Process DACL, file protection, watchdog. Prevents termination and tampering.</p>
+      <div class="mono">Anti-tamper</div>
     </div>
     <div class="cell">
-      <div class="icon">✅</div>
-      <h3>Signature Checks</h3>
-      <p>Authenticode (embedded + catalog). Trusted binaries from Microsoft, Google, DigiCert etc. are not flagged.</p>
+      <h3>Memory Scanner</h3>
+      <p>Scans process memory for Mimikatz, Cobalt Strike, meterpreter, shellcode every 30s.</p>
     </div>
     <div class="cell">
-      <div class="icon">📊</div>
+      <h3>Signature Check</h3>
+      <p>Authenticode (embedded + catalog). Trusted binaries not flagged.</p>
+    </div>
+    <div class="cell">
       <h3>Scan Cache</h3>
-      <p>Results cached by path, size, mtime. Repeat scans near-instant. Saves hours on full drive scans.</p>
+      <p>Cached by path, size, mtime. Repeat scans near-instant.</p>
     </div>
   </div>
 </section>
 
 <section id="architecture">
-  <div class="section-label">Architecture</div>
-  <h2 class="section-title">How it works</h2>
-  <p class="section-desc">Three detection layers. Each independent. Combined for final verdict.</p>
+  <div class="label">Architecture</div>
+  <h2>Detection pipeline</h2>
+  <p class="section-sub">Three independent layers. Combined for final verdict.</p>
   <div class="arch-block">
-<span style="color:var(--accent)">// Detection pipeline</span>
-<span style="color:var(--text-tertiary)">1.</span> Hash match (SHA-256)  →  <span style="color:var(--red)">MALICIOUS</span>  <span style="color:var(--text-tertiary)">(instant, 160k+ entries)</span>
-<span style="color:var(--text-tertiary)">2.</span> YARA rules             →  <span style="color:var(--yellow)">SUSPICIOUS</span>  <span style="color:var(--text-tertiary)">(60+ rules, family/loader/stealer/ransomware/APT)</span>
-<span style="color:var(--text-tertiary)">3.</span> PE heuristics          →  <span style="color:var(--yellow)">SUSPICIOUS</span>  <span style="color:var(--text-tertiary)">(entropy, imports, EP, packers)</span>
-<span style="color:var(--text-tertiary)">─────────────────────────────────────────────────────</span>
-<span style="color:var(--text-tertiary)">YARA + PE agree       →  <span style="color:var(--red)">MALICIOUS</span></span>
-<span style="color:var(--text-tertiary)">YARA only (signed)    →  <span style="color:var(--yellow)">SUSPICIOUS</span> (possible false positive)</span>
-<span style="color:var(--text-tertiary)">YARA only (unsigned)  →  <span style="color:var(--yellow)">SUSPICIOUS</span></span>
-<span style="color:var(--text-tertiary)">Nothing matched       →  <span style="color:var(--green)">CLEAN</span></span></div>
+<span class="comment">// Detection pipeline</span>
+1. Hash match (SHA-256)     →  <span class="red">MALICIOUS</span>   <span class="comment">(instant, 160k+ entries)</span>
+2. YARA rules               →  <span class="yellow">SUSPICIOUS</span>  <span class="comment">(60+ rules, family/loader/stealer/ransomware/APT)</span>
+3. PE heuristics            →  <span class="yellow">SUSPICIOUS</span>  <span class="comment">(entropy, imports, EP, packers)</span>
+<span class="comment">─────────────────────────────────────────────────────</span>
+YARA + PE agree             →  <span class="red">MALICIOUS</span>
+YARA only (signed)          →  <span class="yellow">SUSPICIOUS</span> (possible false positive)
+YARA only (unsigned)        →  <span class="yellow">SUSPICIOUS</span>
+Nothing matched             →  <span class="green">CLEAN</span></div>
 </section>
 
 <section id="download">
-  <div class="section-label">Download</div>
-  <h2 class="section-title">Free. Open source. No paywall.</h2>
-  <p class="section-desc" style="margin-bottom:32px;">One installer. Everything included. No registration.</p>
-  <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="btn btn-primary" style="font-size:18px;padding:16px 36px;">Download v1.5</a>
-  <p class="download-note">Windows x64. Installer includes all DLLs, database, and YARA rules.</p>
+  <h2>Download</h2>
+  <p style="color:var(--text-2);margin-bottom:32px;max-width:500px;">Free and open source. No registration. No telemetry. No paywall.</p>
+  <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="btn btn-primary" style="font-size:16px;padding:14px 32px;">Download v1.5</a>
+  <p style="font-size:12px;color:var(--text-3);margin-top:16px;">Windows x64. Installer includes all DLLs, database, and YARA rules.</p>
 </section>
 
 <section class="community">
@@ -260,13 +268,6 @@ footer .right a:hover { color:var(--text); }
     <a href="https://github.com/blade391off/Blade-Antivirus">Source</a>
   </div>
 </footer>
-
-<script>
-const observer = new IntersectionObserver((entries) => {
-  entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
-}, { threshold: 0.1 });
-document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
-</script>
 
 </body>
 </html>
