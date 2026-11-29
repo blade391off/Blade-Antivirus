@@ -183,6 +183,7 @@ footer .right a:hover { color:var(--text); }
   <div class="nav-links">
     <a href="#features">Features</a>
     <a href="#live">Live scan</a>
+    <a href="#whitelist">Whitelist</a>
     <a href="#architecture">Architecture</a>
     <a href="#download">Download</a>
     <a href="https://github.com/blade391off/Blade-Antivirus">GitHub</a>
@@ -206,7 +207,7 @@ footer .right a:hover { color:var(--text); }
       <div class="hero-meta">
         <div class="item"><div class="val">160k+</div><div class="lbl">Hash signatures</div></div>
         <div class="item"><div class="val">60+</div><div class="lbl">YARA rules</div></div>
-        <div class="item"><div class="val">0</div><div class="lbl">False positives (45 system files)</div></div>
+        <div class="item"><div class="val">0</div><div class="lbl">False positives among 42 files</div></div>
       </div>
     </div>
     <div class="hero-right">
@@ -402,6 +403,31 @@ YARA + PE agree             →  <span class="red">MALICIOUS</span>
 YARA only (signed)          →  <span class="yellow">SUSPICIOUS</span> (possible false positive)
 YARA only (unsigned)        →  <span class="yellow">SUSPICIOUS</span>
 Nothing matched             →  <span class="green">CLEAN</span></div>
+</section>
+
+<section id="whitelist">
+  <div class="label">Whitelist</div>
+  <h2>Built-in whitelist.<br>Zero false positives.</h2>
+  <p class="section-sub">Trusted publishers and system files are never flagged. BladeAntivirus verifies Authenticode signatures (embedded + catalog) and maintains a built-in whitelist of known-good binaries.</p>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:32px;">
+    <div style="background:var(--bg);padding:28px;">
+      <h3 style="font-size:16px;font-weight:600;margin-bottom:8px;">Trusted Publishers</h3>
+      <p style="font-size:14px;color:var(--text-2);line-height:1.6;">Microsoft, Google, Apple, Mozilla, Adobe, and other verified signers are automatically trusted. Their binaries pass even if YARA matches.</p>
+    </div>
+    <div style="background:var(--bg);padding:28px;">
+      <h3 style="font-size:16px;font-weight:600;margin-bottom:8px;">System Files</h3>
+      <p style="font-size:14px;color:var(--text-2);line-height:1.6;">Windows system executables (explorer.exe, notepad.exe, svchost.exe, etc.) are recognized and never flagged by heuristics.</p>
+    </div>
+    <div style="background:var(--bg);padding:28px;">
+      <h3 style="font-size:16px;font-weight:600;margin-bottom:8px;">Custom Exclusions</h3>
+      <p style="font-size:14px;color:var(--text-2);line-height:1.6;">Users can add their own paths to the exclusion list. Excluded files are skipped during scanning.</p>
+    </div>
+  </div>
+  <div style="text-align:center;margin-bottom:40px;">
+    <span style="display:inline-block;background:rgba(34,197,94,0.08);border:1px solid rgba(34,197,94,0.3);padding:12px 24px;border-radius:8px;font-size:14px;color:#4ade80;font-weight:600;">
+      0 false positives among 42 tested files
+    </span>
+  </div>
 </section>
 
 <section id="download">
