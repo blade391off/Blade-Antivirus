@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BladeAntivirus — Open-Source Windows Antivirus</title>
+<meta name="description" content="Open-source Windows malware detection built with C++ and Qt. SHA-256 hash matching, YARA rules, PE analysis, real-time monitoring, ransomware canary protection.">
+<meta property="og:title" content="BladeAntivirus — Open-Source Windows Antivirus">
+<meta property="og:description" content="Open-source malware scanner for Windows. Hash DB, YARA rules, PE heuristics, real-time monitoring, quarantine, ransomware canary protection.">
+<meta property="og:image" content="https://raw.githubusercontent.com/blade391off/Blade-Antivirus/main/docs/screenshot.png">
+<meta property="og:url" content="https://blade391off.github.io/Blade-Antivirus/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+<style>
+:root {
+  --bg: #0B0E14;
+  --bg2: #111622;
+  --panel: #151B28;
+  --border: #1E2740;
+  --text: #E8ECF4;
+  --muted: #8B95A8;
+  --accent: #3B82F6;
+  --accent2: #60A5FA;
+  --green: #22C55E;
+  --red: #EF4444;
+  --yellow: #F59E0B;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height:1.6; }
+a { color: var(--accent2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Nav */
+nav { position:fixed; top:0; width:100%; background:rgba(11,14,20,0.85); backdrop-filter:blur(12px); border-bottom:1px solid var(--border); z-index:100; padding:12px 24px; display:flex; align-items:center; justify-content:space-between; }
+nav .logo { font-size:20px; font-weight:700; color:var(--text); }
+nav .logo span { color:var(--accent); }
+nav .links { display:flex; gap:24px; }
+nav .links a { color:var(--muted); font-size:14px; }
+nav .links a:hover { color:var(--text); }
+nav .cta { background:var(--accent); color:#fff; padding:8px 20px; border-radius:8px; font-weight:600; font-size:14px; }
+nav .cta:hover { background:var(--accent2); text-decoration:none; }
+
+/* Hero */
+.hero { padding:140px 24px 80px; text-align:center; max-width:900px; margin:0 auto; }
+.hero h1 { font-size:52px; font-weight:800; line-height:1.1; margin-bottom:16px; }
+.hero h1 .accent { color:var(--accent); }
+.hero p { font-size:20px; color:var(--muted); max-width:640px; margin:0 auto 32px; }
+.hero .buttons { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:14px 28px; border-radius:10px; font-weight:600; font-size:16px; transition:all .2s; }
+.btn-primary { background:var(--accent); color:#fff; }
+.btn-primary:hover { background:var(--accent2); transform:translateY(-2px); text-decoration:none; }
+.btn-secondary { background:var(--panel); color:var(--text); border:1px solid var(--border); }
+.btn-secondary:hover { border-color:var(--accent); transform:translateY(-2px); text-decoration:none; }
+.hero .badges { display:flex; gap:12px; justify-content:center; margin-top:24px; flex-wrap:wrap; }
+.badge { background:var(--panel); border:1px solid var(--border); padding:6px 14px; border-radius:20px; font-size:13px; color:var(--muted); }
+
+/* Stats */
+.stats { display:flex; justify-content:center; gap:48px; padding:40px 24px; flex-wrap:wrap; }
+.stat { text-align:center; }
+.stat .num { font-size:36px; font-weight:800; color:var(--accent); }
+.stat .label { font-size:14px; color:var(--muted); }
+
+/* Features */
+.features { padding:80px 24px; max-width:1100px; margin:0 auto; }
+.features h2 { text-align:center; font-size:36px; margin-bottom:48px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:24px; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:28px; transition:all .2s; }
+.card:hover { border-color:var(--accent); transform:translateY(-4px); }
+.card .icon { font-size:32px; margin-bottom:12px; }
+.card h3 { font-size:18px; margin-bottom:8px; }
+.card p { color:var(--muted); font-size:14px; }
+
+/* How it works */
+.how { padding:80px 24px; max-width:900px; margin:0 auto; }
+.how h2 { text-align:center; font-size:36px; margin-bottom:48px; }
+.steps { display:flex; gap:32px; justify-content:center; flex-wrap:wrap; }
+.step { text-align:center; max-width:240px; }
+.step .num { width:48px; height:48px; background:var(--accent); border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:20px; margin:0 auto 16px; }
+.step h3 { margin-bottom:8px; }
+.step p { color:var(--muted); font-size:14px; }
+
+/* Architecture */
+.arch { padding:80px 24px; max-width:900px; margin:0 auto; text-align:center; }
+.arch h2 { font-size:36px; margin-bottom:24px; }
+.arch pre { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:24px; text-align:left; font-size:13px; color:var(--muted); overflow-x:auto; margin:24px 0; }
+
+/* Download */
+.download { padding:80px 24px; text-align:center; }
+.download h2 { font-size:36px; margin-bottom:16px; }
+.download p { color:var(--muted); margin-bottom:32px; }
+.download .note { font-size:13px; color:var(--muted); margin-top:16px; }
+
+/* Community */
+.community { padding:60px 24px; text-align:center; }
+.community h2 { font-size:32px; margin-bottom:24px; }
+.community .links { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; }
+.community .link { background:var(--panel); border:1px solid var(--border); padding:12px 24px; border-radius:10px; color:var(--text); font-weight:500; }
+.community .link:hover { border-color:var(--accent); text-decoration:none; }
+
+/* Footer */
+footer { padding:40px 24px; text-align:center; border-top:1px solid var(--border); color:var(--muted); font-size:13px; }
+footer a { color:var(--muted); }
+
+/* Responsive */
+@media (max-width:640px) {
+  .hero h1 { font-size:36px; }
+  .hero p { font-size:16px; }
+  .stats { gap:24px; }
+  nav .links { display:none; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="logo">🛡️ Blade<span>Antivirus</span></div>
+  <div class="links">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#download">Download</a>
+    <a href="https://github.com/blade391off/Blade-Antivirus">GitHub</a>
+  </div>
+  <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="cta">Download</a>
+</nav>
+
+<section class="hero">
+  <h1>Open-source <span class="accent">antivirus</span> for Windows</h1>
+  <p>Malware detection built with C++ and Qt. SHA-256 hash matching, YARA rules, PE analysis, real-time monitoring, ransomware canary protection. Free and open source.</p>
+  <div class="buttons">
+    <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="btn btn-primary">⬇ Download v1.5</a>
+    <a href="https://github.com/blade391off/Blade-Antivirus" class="btn btn-secondary">⭐ Star on GitHub</a>
+  </div>
+  <div class="badges">
+    <span class="badge">C++20</span>
+    <span class="badge">Qt 6</span>
+    <span class="badge">YARA 4.5</span>
+    <span class="badge">GPL-3.0</span>
+    <span class="badge">Windows x64</span>
+  </div>
+</section>
+
+<div class="stats">
+  <div class="stat"><div class="num">160k+</div><div class="label">Hash signatures</div></div>
+  <div class="stat"><div class="num">60+</div><div class="label">YARA rules</div></div>
+  <div class="stat"><div class="num">0</div><div class="label">False positives on 45 system files</div></div>
+  <div class="stat"><div class="num">~1s</div><div class="label">Scan 45 files</div></div>
+</div>
+
+<section class="features" id="features">
+  <h2>Features</h2>
+  <div class="grid">
+    <div class="card">
+      <div class="icon">🔍</div>
+      <h3>Hash Database</h3>
+      <p>SHA-256 matching against 160,000+ known malware signatures. Instant detection of known samples.</p>
+    </div>
+    <div class="card">
+      <div class="icon">📋</div>
+      <h3>YARA Rules</h3>
+      <p>60+ rules covering families, loaders, stealers, ransomware, APT groups, and CVEs. Custom include resolution.</p>
+    </div>
+    <div class="card">
+      <div class="icon">🔬</div>
+      <h3>PE Analysis</h3>
+      <p>Section entropy, import analysis, entry-point checks, packer detection, structural anomalies.</p>
+    </div>
+    <div class="card">
+      <div class="icon">👁️</div>
+      <h3>Real-Time Monitoring</h3>
+      <p>File system monitoring via ReadDirectoryChangesW. Bounded queue with priority, settle delay, and size limits.</p>
+    </div>
+    <div class="card">
+      <div class="icon">🔒</div>
+      <h3>Quarantine</h3>
+      <p>Encrypted quarantine with DPAPI. Restore or permanently delete. Full manifest tracking.</p>
+    </div>
+    <div class="card">
+      <div class="icon"> Canary</div>
+      <h3>Ransomware Canary</h3>
+      <p>Hidden decoy files in user folders. Instant alert on any modification — catches zero-day ransomware.</p>
+    </div>
+    <div class="card">
+      <div class="icon">🧠</div>
+      <h3>Memory Scanner</h3>
+      <p>Scans process memory for Mimikatz, Cobalt Strike, meterpreter, shellcode, and other indicators.</p>
+    </div>
+    <div class="card">
+      <div class="icon">🛡️</div>
+      <h3>Self-Protection</h3>
+      <p>Process DACL prevents termination/injection. File protection prevents deletion. Watchdog re-applies every 10s.</p>
+    </div>
+    <div class="card">
+      <div class="icon">✅</div>
+      <h3>Signature Verification</h3>
+      <p>Authenticode (embedded + catalog). Trusted binaries (Microsoft, Google, etc.) are not flagged.</p>
+    </div>
+    <div class="card">
+      <div class="icon">📊</div>
+      <h3>Scan Cache</h3>
+      <p>Results cached by path, size, and modification time. Repeat scans are near-instant.</p>
+    </div>
+    <div class="card">
+      <div class="icon">🔄</div>
+      <h3>Auto-Updates</h3>
+      <p>HTTPS database updates with ETag caching. One-click update from the UI.</p>
+    </div>
+    <div class="card">
+      <div class="icon">📋</div>
+      <h3>Exclusions & Reports</h3>
+      <p>Path exclusions, scan history (JSON), CSV export, process scanner, scheduled scans.</p>
+    </div>
+  </div>
+</section>
+
+<section class="how" id="how">
+  <h2>How it works</h2>
+  <div class="steps">
+    <div class="step">
+      <div class="num">1</div>
+      <h3>Download</h3>
+      <p>Get the installer from GitHub Releases. No registration required.</p>
+    </div>
+    <div class="step">
+      <div class="num">2</div>
+      <h3>Scan</h3>
+      <p>Choose a folder or drive. Blade scans files with hashes, YARA, and PE heuristics.</p>
+    </div>
+    <div class="step">
+      <div class="num">3</div>
+      <h3>Protect</h3>
+      <p>Enable real-time monitoring. Suspicious files are quarantined automatically.</p>
+    </div>
+  </div>
+</section>
+
+<section class="arch">
+  <h2>Architecture</h2>
+  <pre>
+┌──────────────────────────────────────────┐
+│  QML UI (Qt Quick)                       │
+│  Scan, Quarantine, Settings, Real-time   │
+├────────────┬────────────┬────────────────┤
+│  Scanner   │ HashDetector│ PE Analyzer    │
+│  (YARA)    │ (SHA-256)  │ (Heuristics)   │
+├────────────┴────────────┴────────────────┤
+│  Database Locator / Updater / Cache      │
+├──────────────────────────────────────────┤
+│  Windows API (BCrypt, WinTrust, CNG)     │
+└──────────────────────────────────────────┘</pre>
+</section>
+
+<section class="download" id="download">
+  <h2>Download</h2>
+  <p>Free and open source. No registration, no telemetry.</p>
+  <a href="https://github.com/blade391off/Blade-Antivirus/releases/tag/1.5" class="btn btn-primary">⬇ Download v1.5</a>
+  <p class="note">Windows x64. Requires the database and yara folders (included in the installer).</p>
+</section>
+
+<section class="community">
+  <h2>Community</h2>
+  <div class="links">
+    <a href="https://github.com/blade391off/Blade-Antivirus" class="link">GitHub</a>
+    <a href="https://discord.gg/hRpCzTkz4" class="link">Discord</a>
+    <a href="https://github.com/blade391off/Blade-Antivirus/issues" class="link">Report a bug</a>
+  </div>
+</section>
+
+<footer>
+  BladeAntivirus is an experimental security project and is not a replacement for Microsoft Defender or another established security solution.<br>
+  Distributed under <a href="https://github.com/blade391off/Blade-Antivirus/blob/main/LICENSE">GPL-3.0</a>. 
+  <a href="https://github.com/blade391off/Blade-Antivirus">Source code</a>
+</footer>
+
+</body>
+</html>
