@@ -303,30 +303,80 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 11
 
-                        Rectangle {
-                            width: 39
-                            height: 39
-                            radius: 12
-                            color: "#15382F"
-                            border.color: "#286B57"
-                            clip: true
+                        Item {
+                            width: 46
+                            height: 46
 
-                            Image {
-                                id: logoImage
-                                anchors.fill: parent
-                                source: logoUrl
-                                fillMode: Image.PreserveAspectCrop
-                                smooth: true
-                                visible: status === Image.Ready
+                            Rectangle {
+                                id: logoBadge
+                                width: 39
+                                height: 39
+                                radius: 12
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                color: "#15382F"
+                                border.color: "#286B57"
+                                clip: true
+
+                                Image {
+                                    id: logoImage
+                                    anchors.fill: parent
+                                    source: logoUrl
+                                    fillMode: Image.PreserveAspectCrop
+                                    smooth: true
+                                    visible: status === Image.Ready
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "B"
+                                    visible: logoImage.status !== Image.Ready
+                                    color: root.accent
+                                    font.pixelSize: 24
+                                    font.bold: true
+                                }
                             }
 
-                            Text {
-                                anchors.centerIn: parent
-                                text: "B"
-                                visible: logoImage.status !== Image.Ready
-                                color: root.accent
-                                font.pixelSize: 24
-                                font.bold: true
+                            // Small festive hat overlay (seasonal decoration).
+                            Canvas {
+                                width: 34
+                                height: 24
+                                anchors.left: logoBadge.left
+                                anchors.leftMargin: -4
+                                anchors.top: logoBadge.top
+                                anchors.topMargin: -10
+                                rotation: -18
+                                antialiasing: true
+                                onPaint: {
+                                    var ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    // Hat body
+                                    ctx.beginPath()
+                                    ctx.moveTo(4, 20)
+                                    ctx.quadraticCurveTo(16, 17, 28, 20)
+                                    ctx.lineTo(19, 3)
+                                    ctx.closePath()
+                                    ctx.fillStyle = "#D94A4A"
+                                    ctx.fill()
+                                    ctx.strokeStyle = "#F2B7B7"
+                                    ctx.lineWidth = 1
+                                    ctx.stroke()
+                                    // White brim
+                                    ctx.beginPath()
+                                    ctx.moveTo(4, 18)
+                                    ctx.quadraticCurveTo(16, 15, 28, 18)
+                                    ctx.quadraticCurveTo(29, 22, 27, 23)
+                                    ctx.quadraticCurveTo(16, 25, 5, 23)
+                                    ctx.quadraticCurveTo(3, 22, 4, 18)
+                                    ctx.closePath()
+                                    ctx.fillStyle = "#F4F7FB"
+                                    ctx.fill()
+                                    // Pom-pom
+                                    ctx.beginPath()
+                                    ctx.arc(19, 3.5, 3.2, 0, Math.PI * 2)
+                                    ctx.fillStyle = "#F4F7FB"
+                                    ctx.fill()
+                                }
                             }
                         }
 
@@ -1928,6 +1978,44 @@ ApplicationWindow {
                    ? (bladeButton.down ? "#7A2F38" : "#4A232B")
                    : (bladeButton.down ? "#24364D" : "#1C2D42")
             border.color: bladeButton.destructive ? "#8E3B46" : "#344D6B"
+
+            // Subtle seasonal snow cap.
+            Item {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 8
+                clip: true
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 4
+                    radius: 2
+                    color: "#F2F7FF"
+                    opacity: bladeButton.enabled ? 0.28 : 0.16
+                }
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
+                    anchors.top: parent.top
+                    anchors.topMargin: 1
+                    spacing: 8
+
+                    Repeater {
+                        model: Math.max(3, Math.floor(bladeButton.width / 18))
+                        delegate: Rectangle {
+                            width: index % 2 === 0 ? 7 : 5
+                            height: width
+                            radius: width / 2
+                            color: "#F7FAFF"
+                            opacity: bladeButton.enabled ? 0.32 : 0.18
+                        }
+                    }
+                }
+            }
         }
 
         contentItem: Text {
@@ -1970,6 +2058,135 @@ ApplicationWindow {
                 color: root.muted
                 font.pixelSize: 10
             }
+        }
+    }
+
+    // Small seasonal snowman in a free corner.
+    Item {
+        id: winterSnowman
+        width: 72
+        height: 96
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 18
+        anchors.bottomMargin: 54
+        z: 40
+        opacity: 0.92
+        enabled: false
+
+        // Shadow
+        Rectangle {
+            width: 44
+            height: 8
+            radius: 4
+            color: "#000000"
+            opacity: 0.18
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 2
+        }
+
+        // Bottom body
+        Rectangle {
+            width: 40
+            height: 40
+            radius: 20
+            color: "#F3F7FC"
+            border.color: "#D7E2EE"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+        }
+
+        // Middle body
+        Rectangle {
+            width: 30
+            height: 30
+            radius: 15
+            color: "#F5F8FC"
+            border.color: "#D7E2EE"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 36
+        }
+
+        // Buttons
+        Column {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 42
+            spacing: 5
+            Repeater {
+                model: 2
+                delegate: Rectangle {
+                    width: 3
+                    height: 3
+                    radius: 1.5
+                    color: "#6B7A8D"
+                }
+            }
+        }
+
+        // Head
+        Rectangle {
+            width: 24
+            height: 24
+            radius: 12
+            color: "#F7FAFD"
+            border.color: "#D7E2EE"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 60
+        }
+
+        // Eyes
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 74
+            spacing: 6
+            Repeater {
+                model: 2
+                delegate: Rectangle {
+                    width: 3
+                    height: 3
+                    radius: 1.5
+                    color: "#344152"
+                }
+            }
+        }
+
+        // Nose
+        Rectangle {
+            width: 8
+            height: 3
+            radius: 1.5
+            color: "#E58A3A"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: 5
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 69
+            rotation: 10
+        }
+
+        // Hat
+        Rectangle {
+            width: 20
+            height: 10
+            radius: 2
+            color: "#3A4656"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 80
+        }
+        Rectangle {
+            width: 28
+            height: 4
+            radius: 2
+            color: "#2E3948"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 78
         }
     }
 
