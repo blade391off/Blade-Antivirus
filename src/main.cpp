@@ -24,6 +24,10 @@
 #include "protection/self_protection.h"
 #include "protection/memory_scanner.h"
 
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+
 #include <windows.h>
 
 int main(int argc, char* argv[])
@@ -303,7 +307,17 @@ int main(int argc, char* argv[])
 
         QObject::connect(
             exitAction, &QAction::triggered,
-            &app, &QCoreApplication::quit);
+            &app,
+            [&app, &tray]() {
+                tray.hide();
+                // Failsafe: if shutdown hangs (e.g. a worker thread deadlock),
+                // force the process to exit so the tray icon does not get stuck.
+                std::thread([]() {
+                    std::this_thread::sleep_for(std::chrono::seconds(4));
+                    std::_Exit(0);
+                }).detach();
+                QCoreApplication::quit();
+            });
 
         QObject::connect(
             &tray,

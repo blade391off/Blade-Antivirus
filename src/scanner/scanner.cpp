@@ -1346,8 +1346,18 @@ ScanResult Scanner::scan(
 
         if (result.yaraMatch)
         {
-            result.details = YaraDetails(result);
-            result.verdict = "SUSPICIOUS";
+            if (IsTrustedSigned(filePath))
+            {
+                result.yaraMatch = false;
+                result.yaraMatches.clear();
+                result.details.clear();
+                result.verdict = "CLEAN";
+            }
+            else
+            {
+                result.details = YaraDetails(result);
+                result.verdict = "SUSPICIOUS";
+            }
         }
         else
         {
@@ -1604,31 +1614,40 @@ ScanResult Scanner::scan(
 
     if (result.yaraMatch)
     {
+        const bool trustedSigned = IsTrustedSigned(filePath);
         // One rule from a hand-maintained ruleset is reported as suspicious
         // unless independent analysis agrees. Only the hash database or the
         // PE heuristics can promote a match to "malicious".
         const std::string yaraText = YaraDetails(result);
 
-        if (result.details.empty())
-            result.details = yaraText;
-        else
-            result.details = yaraText + "; " + result.details;
-
         if (heuristicsSuspicious)
         {
             result.verdict = "MALICIOUS";
+            if (result.details.empty())
+                result.details = yaraText;
+            else
+                result.details = yaraText + "; " + result.details;
+            return result;
+        }
+
+        if (trustedSigned)
+        {
+            // Suppress YARA-only matches on trusted signed binaries
+            // (Windows/NVIDIA/Sysinternals/SystemInformer etc.) to reduce false positives.
+            result.yaraMatch = false;
+            result.yaraMatches.clear();
+            result.details.clear();
+            // Fall through to clean/cache path below.
         }
         else
         {
             result.verdict = "SUSPICIOUS";
-
-            if (IsTrustedSigned(filePath))
-                result.details += " (digitally signed file, possible false positive)";
+            if (result.details.empty())
+                result.details = yaraText;
             else
-                result.details += " (no corroborating PE heuristics)";
+                result.details = yaraText + "; " + result.details;
+            return result;
         }
-
-        return result;
     }
 
     if (heuristicsSuspicious)

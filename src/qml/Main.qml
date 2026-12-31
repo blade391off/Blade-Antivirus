@@ -2384,11 +2384,9 @@ ApplicationWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: (model.details && model.details.length > 0) ? model.details : model.verdict
+                                text: model.verdict === "MALICIOUS" ? "Malicious" : "Suspicious"
                                 color: model.verdict === "MALICIOUS" ? "#E7A0A8" : "#E5C98A"
                                 font.pixelSize: 11
-                                wrapMode: Text.WordWrap
-                                maximumLineCount: 2
                                 elide: Text.ElideRight
                             }
 
