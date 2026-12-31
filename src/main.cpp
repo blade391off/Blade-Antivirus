@@ -11,7 +11,9 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QDateTime>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QSystemTrayIcon>
 #include <QUrl>
@@ -22,54 +24,22 @@
 #include "protection/self_protection.h"
 #include "protection/memory_scanner.h"
 
-namespace
-{
-    QString autostartKey()
-    {
-        return QStringLiteral(
-            "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    }
-
-    QString autostartValueName()
-    {
-        return QStringLiteral("BladeAntivirus");
-    }
-
-    bool isAutostartEnabled()
-    {
-        const QSettings registry(autostartKey(), QSettings::NativeFormat);
-        return registry.contains(autostartValueName());
-    }
-
-    void setAutostart(bool enabled)
-    {
-        QSettings registry(autostartKey(), QSettings::NativeFormat);
-
-        if (enabled) {
-            registry.setValue(
-                autostartValueName(),
-                QStringLiteral("\"%1\" --background").arg(
-                    QDir::toNativeSeparators(
-                        QCoreApplication::applicationFilePath())));
-        }
-        else {
-            registry.remove(autostartValueName());
-        }
-    }
-}
-
 #include <windows.h>
 
 int main(int argc, char* argv[])
 {
-    // Check if running in Russia (by system locale).
-    // Show a message but do not block — the user decides.
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+
+    QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+
+    // Show a notice for Russian-locale systems. Done after QApplication is
+    // constructed so QMessageBox can render.
     {
         wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
         if (GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) > 0) {
             const QString loc = QString::fromWCharArray(locale);
-            if (loc.startsWith(QStringLiteral("ru"), Qt::CaseInsensitive) &&
-                loc.contains(QStringLiteral("RU"), Qt::CaseInsensitive)) {
+            if (loc.startsWith(QStringLiteral("ru"), Qt::CaseInsensitive)) {
                 QMessageBox::warning(
                     nullptr,
                     QStringLiteral("BladeAntivirus"),
@@ -79,10 +49,6 @@ int main(int argc, char* argv[])
             }
         }
     }
-    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
-
-    QApplication app(argc, argv);
-    app.setQuitOnLastWindowClosed(false);
 
     QCoreApplication::setApplicationName(
         QStringLiteral("BladeAntivirus"));
@@ -132,8 +98,18 @@ int main(int argc, char* argv[])
     CanaryProtection canaryProtection;
     SelfProtection selfProtection;
     MemoryScanner memoryScanner;
+    antivirusController.attachCanaryProtection(&canaryProtection);
     selfProtection.start();
     memoryScanner.start();
+
+    // Restore original ACLs and stop background workers on clean exit.
+    QObject::connect(
+        &app, &QCoreApplication::aboutToQuit, &app,
+        [&selfProtection, &canaryProtection, &memoryScanner]() {
+            selfProtection.stop();
+            canaryProtection.stop();
+            memoryScanner.stop();
+        });
     QQmlApplicationEngine engine;
     QQuickWindow* window = nullptr;
 
@@ -258,7 +234,57 @@ int main(int argc, char* argv[])
             trayMenu.addAction(QStringLiteral("Exit"));
 
         autostartAction->setCheckable(true);
-        autostartAction->setChecked(isAutostartEnabled());
+        autostartAction->setChecked(antivirusController.startWithWindows());
+
+        QObject::connect(
+            autostartAction, &QAction::toggled, &antivirusController,
+            [&antivirusController](bool enabled) {
+                antivirusController.setStartWithWindows(enabled);
+            });
+
+        QObject::connect(
+            &antivirusController, &AntivirusController::startWithWindowsChanged,
+            autostartAction, [autostartAction, &antivirusController]() {
+                const QSignalBlocker blocker(autostartAction);
+                autostartAction->setChecked(antivirusController.startWithWindows());
+            });
+
+        QObject::connect(
+            &trayMenu, &QMenu::aboutToShow, autostartAction,
+            [autostartAction, &antivirusController]() {
+                const QSignalBlocker blocker(autostartAction);
+                autostartAction->setChecked(antivirusController.startWithWindows());
+            });
+
+        // Canary (ransomware decoy) alerts and memory-scanner indicators.
+        QObject::connect(
+            &canaryProtection, &CanaryProtection::canaryTriggered,
+            &app, [&tray, trayAvailable](const QString& path, const QString& reason) {
+                if (!trayAvailable)
+                    return;
+                tray.showMessage(
+                    QStringLiteral("Ransomware canary triggered"),
+                    QFileInfo(path).fileName() + QStringLiteral(": ") + reason,
+                    QSystemTrayIcon::Critical,
+                    12000);
+            });
+
+        qint64 lastMemoryToastMs = 0;
+        QObject::connect(
+            &memoryScanner, &MemoryScanner::threatFound,
+            &app, [&tray, trayAvailable, &lastMemoryToastMs](quint32, const QString& processName, const QString& indicator) {
+                if (!trayAvailable)
+                    return;
+                const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                if (lastMemoryToastMs != 0 && now - lastMemoryToastMs < 60000)
+                    return;
+                lastMemoryToastMs = now;
+                tray.showMessage(
+                    QStringLiteral("Suspicious process memory"),
+                    processName + QStringLiteral(": ") + indicator,
+                    QSystemTrayIcon::Warning,
+                    10000);
+            });
 
         QObject::connect(
             openAction, &QAction::triggered, &app, showWindow);
@@ -273,12 +299,6 @@ int main(int argc, char* argv[])
             updateAction, &QAction::triggered, &app,
             [&antivirusController]() {
                 antivirusController.checkUpdates();
-            });
-
-        QObject::connect(
-            autostartAction, &QAction::toggled, &app,
-            [](bool enabled) {
-                setAutostart(enabled);
             });
 
         QObject::connect(

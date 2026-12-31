@@ -6,9 +6,11 @@
 #endif
 
 #include "updater.h"
+#include "database_public_key.h"
 
 #include <windows.h>
 #include <winhttp.h>
+#include <bcrypt.h>
 
 #include <algorithm>
 #include <array>
@@ -26,14 +28,17 @@
 
 namespace
 {
+    // First-party signed hash database. Every downloaded file must be
+    // accompanied by a valid detached RSA-2048/SHA-256 signature (<url>.sig)
+    // matching the project's embedded public key.
     constexpr char DEFAULT_SOURCE[] =
-        "https://raw.githubusercontent.com/romainmarcoux/malicious-hash/"
-        "main/full-hash-sha256-{part}.txt";
+        "https://github.com/blade391off/Blade-Antivirus/"
+        "releases/download/database-latest/hashes.txt";
 
-    // The source refreshes hourly; never poll it more often than that.
+    // Check at most once an hour unless forced.
     constexpr long long UPDATE_INTERVAL_SECONDS = 60 * 60;
-    constexpr std::size_t MAX_RESPONSE_SIZE = 32u * 1024u * 1024u;
-    constexpr std::size_t MAX_HASH_ENTRIES = 1000000; // ~32 MB in RAM
+    constexpr std::size_t MAX_RESPONSE_SIZE = 64u * 1024u * 1024u;
+    constexpr std::size_t MAX_HASH_ENTRIES = 2000000;
     constexpr int MAX_PARTS = 16;
 
     using Digest = std::array<std::uint8_t, 32>;
@@ -315,6 +320,120 @@ namespace
         ~WinHttpHandle() { if (h) WinHttpCloseHandle(h); }
     };
 
+    struct BcryptAlgHandle
+    {
+        BCRYPT_ALG_HANDLE h = nullptr;
+        ~BcryptAlgHandle() { if (h) BCryptCloseAlgorithmProvider(h, 0); }
+    };
+
+    struct BcryptKeyHandle
+    {
+        BCRYPT_KEY_HANDLE h = nullptr;
+        ~BcryptKeyHandle() { if (h) BCryptDestroyKey(h); }
+    };
+
+    struct BcryptHashHandle
+    {
+        BCRYPT_HASH_HANDLE h = nullptr;
+        ~BcryptHashHandle() { if (h) BCryptDestroyHash(h); }
+    };
+
+    std::filesystem::path SignaturePath(const std::filesystem::path& hashesPath)
+    {
+        return std::filesystem::path(hashesPath.wstring() + L".sig");
+    }
+
+    bool ReadWholeFile(const std::filesystem::path& path, std::string& out)
+    {
+        out.clear();
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+
+        if (!file)
+            return false;
+
+        const std::streamsize size = file.tellg();
+        if (size <= 0 || static_cast<std::uintmax_t>(size) > MAX_RESPONSE_SIZE)
+            return false;
+
+        out.resize(static_cast<std::size_t>(size));
+        file.seekg(0, std::ios::beg);
+
+        if (!file.read(out.data(), size))
+        {
+            out.clear();
+            return false;
+        }
+
+        return true;
+    }
+
+    // The local database is only trusted as an If-None-Match baseline when its
+    // detached signature still matches the exact bytes on disk.
+    bool IsLocalDatabaseSigned(const std::filesystem::path& hashesPath)
+    {
+        std::string content;
+        std::string signature;
+
+        if (!ReadWholeFile(hashesPath, content))
+            return false;
+
+        if (!ReadWholeFile(SignaturePath(hashesPath), signature))
+            return false;
+
+        std::string error;
+        return Updater::verifyDetachedSignature(content, signature, error);
+    }
+
+    bool Sha256Digest(
+        const std::string& data,
+        std::array<std::uint8_t, 32>& digest,
+        std::string& error)
+    {
+        BcryptAlgHandle alg;
+        if (BCryptOpenAlgorithmProvider(
+                &alg.h, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0)
+        {
+            error = "Cannot open SHA-256 provider";
+            return false;
+        }
+
+        DWORD objectLength = 0;
+        DWORD resultSize = 0;
+        if (BCryptGetProperty(
+                alg.h, BCRYPT_OBJECT_LENGTH,
+                reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength),
+                &resultSize, 0) != 0 || objectLength == 0)
+        {
+            error = "Cannot query SHA-256 parameters";
+            return false;
+        }
+
+        std::vector<std::uint8_t> objectBuffer(objectLength);
+        BcryptHashHandle hashHandle;
+
+        if (BCryptCreateHash(
+                alg.h, &hashHandle.h, objectBuffer.data(), objectLength,
+                nullptr, 0, 0) != 0)
+        {
+            error = "Cannot create SHA-256 hash handle";
+            return false;
+        }
+
+        if (BCryptHashData(
+                hashHandle.h,
+                reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())),
+                static_cast<ULONG>(data.size()), 0) != 0
+            || BCryptFinishHash(
+                hashHandle.h, digest.data(),
+                static_cast<ULONG>(digest.size()), 0) != 0)
+        {
+            error = "SHA-256 computation failed";
+            return false;
+        }
+
+        return true;
+    }
+
     // Reads one response header as printable ASCII; empty if absent.
     std::string QueryHeaderAscii(HINTERNET request, DWORD infoLevel)
     {
@@ -576,7 +695,9 @@ Updater::FetchStatus Updater::httpGet(
 
         if (response.size() + downloaded > MAX_RESPONSE_SIZE)
         {
-            error = "File exceeds the 32 MB limit";
+            error = "File exceeds the "
+                + std::to_string(MAX_RESPONSE_SIZE / (1024u * 1024u))
+                + " MB limit";
             response.clear();
             return FetchStatus::Error;
         }
@@ -591,6 +712,63 @@ Updater::FetchStatus Updater::httpGet(
     }
 
     return FetchStatus::Ok;
+}
+
+bool Updater::verifyDetachedSignature(
+    const std::string& data,
+    const std::string& signature,
+    std::string& error)
+{
+    error.clear();
+
+    // RSA-2048 signatures are always 256 bytes.
+    if (signature.size() != 256)
+    {
+        error = "Invalid signature size (expected 256 bytes)";
+        return false;
+    }
+
+    BcryptAlgHandle rsaAlg;
+    if (BCryptOpenAlgorithmProvider(
+            &rsaAlg.h, BCRYPT_RSA_ALGORITHM, nullptr, 0) != 0)
+    {
+        error = "Cannot open RSA provider";
+        return false;
+    }
+
+    BcryptKeyHandle key;
+    if (BCryptImportKeyPair(
+            rsaAlg.h, nullptr, BCRYPT_RSAPUBLIC_BLOB, &key.h,
+            const_cast<PUCHAR>(kDatabasePublicKeyBlob),
+            static_cast<ULONG>(kDatabasePublicKeyBlobSize), 0) != 0)
+    {
+        error = "Cannot import embedded database public key";
+        return false;
+    }
+
+    std::array<std::uint8_t, 32> digest{};
+    if (!Sha256Digest(data, digest, error))
+        return false;
+
+    BCRYPT_PKCS1_PADDING_INFO padding{};
+    padding.pszAlgId = BCRYPT_SHA256_ALGORITHM;
+
+    const NTSTATUS status = BCryptVerifySignature(
+        key.h,
+        &padding,
+        digest.data(),
+        static_cast<ULONG>(digest.size()),
+        reinterpret_cast<PUCHAR>(const_cast<char*>(signature.data())),
+        static_cast<ULONG>(signature.size()),
+        BCRYPT_PAD_PKCS1);
+
+    if (status != 0)
+    {
+        error = "Signature verification failed";
+        return false;
+    }
+
+    return true;
 }
 
 bool Updater::updateHashes(
@@ -616,10 +794,14 @@ bool Updater::updateHashes(
         return true;
     }
 
+    const bool localSigned = databaseExists && IsLocalDatabaseSigned(hashesPath);
+
     struct Part
     {
         std::string url;
         std::string etag;
+        std::string rawContent;
+        std::string signature;
         std::vector<Digest> digests;
         bool downloaded = false;
     };
@@ -633,7 +815,77 @@ bool Updater::updateHashes(
         return false;
     };
 
-    // Pass 1: conditional requests (If-None-Match) for every file.
+    // Downloads and verifies the detached signature for rawContent, then
+    // parses hashes. Nothing touches the database on disk unless this passes.
+    const auto verifyContent = [&](const std::string& url,
+                                   const std::string& rawContent,
+                                   Part& part) -> bool
+    {
+        std::string signature;
+        std::string signatureEtag;
+        const FetchStatus sigResult =
+            httpGet(url + ".sig", {}, signature, signatureEtag, error);
+
+        if (sigResult != FetchStatus::Ok)
+        {
+            error = "Signature download failed for " + url + ": "
+                + (sigResult == FetchStatus::NotFound
+                    ? std::string("HTTP 404 (unsigned feed rejected)")
+                    : (error.empty() ? std::string("download failed") : error));
+            return false;
+        }
+
+        std::string verifyError;
+        if (!verifyDetachedSignature(rawContent, signature, verifyError))
+        {
+            error = "Signature verification failed for " + url + ": " + verifyError;
+            return false;
+        }
+
+        std::vector<Digest> digests;
+        ParseHashes(rawContent, digests);
+
+        if (digests.empty())
+        {
+            error = url + ": no valid SHA-256 hashes in the file";
+            return false;
+        }
+
+        part.rawContent = rawContent;
+        part.signature = std::move(signature);
+        part.digests = std::move(digests);
+        part.downloaded = true;
+        return true;
+    };
+
+    bool lastDownloadNotFound = false;
+
+    const auto downloadAndVerify = [&](const std::string& url, Part& part) -> bool
+    {
+        lastDownloadNotFound = false;
+        std::string response;
+        std::string newEtag;
+
+        const FetchStatus result = httpGet(url, {}, response, newEtag, error);
+        if (result != FetchStatus::Ok)
+        {
+            lastDownloadNotFound = (result == FetchStatus::NotFound);
+            error = url + ": "
+                + (result == FetchStatus::NotFound
+                    ? std::string("HTTP 404")
+                    : (error.empty() ? std::string("download failed") : error));
+            return false;
+        }
+
+        if (!verifyContent(url, response, part))
+            return false;
+
+        part.etag = newEtag;
+        return true;
+    };
+
+    // Pass 1: conditional requests (If-None-Match) only when the local
+    // database's own signature verifies; otherwise fetch in full.
     for (const std::string& source : sources)
     {
         const std::size_t marker = source.find("{part}");
@@ -654,42 +906,49 @@ bool Updater::updateHashes(
 
             const auto known = state.etags.find(url);
             const std::string etag =
-                (!force && databaseExists && known != state.etags.end())
+                (!force && localSigned && known != state.etags.end())
                 ? known->second
                 : std::string();
-
-            std::string response;
-            std::string newEtag;
-
-            const FetchStatus result = httpGet(url, etag, response, newEtag, error);
-
-            if (result == FetchStatus::NotFound)
-            {
-                if (i == 0)
-                    return fail(url + ": HTTP 404");
-
-                break; // end of a split list
-            }
-
-            if (result == FetchStatus::Error)
-                return fail(url + ": " + error);
 
             Part part;
             part.url = url;
 
-            if (result == FetchStatus::Ok)
+            if (!etag.empty())
             {
-                ParseHashes(response, part.digests);
+                std::string response;
+                std::string newEtag;
+                const FetchStatus result =
+                    httpGet(url, etag, response, newEtag, error);
 
-                if (part.digests.empty())
-                    return fail(url + ": no valid SHA-256 hashes in the file");
+                if (result == FetchStatus::NotModified)
+                {
+                    part.etag = etag; // 304: unchanged and local signature valid
+                    parts.push_back(std::move(part));
+                    continue;
+                }
 
-                part.etag = newEtag;
-                part.downloaded = true;
+                if (result == FetchStatus::Ok)
+                {
+                    if (!verifyContent(url, response, part))
+                        return fail(error);
+
+                    part.etag = newEtag;
+                    parts.push_back(std::move(part));
+                    continue;
+                }
+
+                // NotFound / Error with an ETag: retry once unconditionally.
             }
-            else
+
+            if (progressCallback)
+                progressCallback("Downloading " + url);
+
+            if (!downloadAndVerify(url, part))
             {
-                part.etag = etag; // 304: nothing changed
+                if (split && i > 0 && lastDownloadNotFound)
+                    break; // end of a {part}-split list
+
+                return fail(error);
             }
 
             parts.push_back(std::move(part));
@@ -703,18 +962,19 @@ bool Updater::updateHashes(
         parts.begin(), parts.end(),
         [](const Part& p) { return p.downloaded; });
 
-    if (!anyChanged && databaseExists)
+    if (!anyChanged && databaseExists && localSigned)
     {
         state.checked = now;
 
         std::string stateError;
         SaveState(statePath, state, stateError);
 
-        status = "[OK] Hash lists have not changed.\nHash database is up to date.";
+        status = "[OK] Hash database signature is valid and up to date.";
         return true;
     }
 
-    
+    // Pass 2: any source that answered 304 still needs its content when a
+    // different source changed and we have to rebuild the merged file.
     for (Part& part : parts)
     {
         if (part.downloaded)
@@ -723,19 +983,8 @@ bool Updater::updateHashes(
         if (progressCallback)
             progressCallback("Downloading " + part.url);
 
-        std::string response;
-        std::string newEtag;
-
-        if (httpGet(part.url, {}, response, newEtag, error) != FetchStatus::Ok)
-            return fail(part.url + ": " + (error.empty() ? "download failed" : error));
-
-        ParseHashes(response, part.digests);
-
-        if (part.digests.empty())
-            return fail(part.url + ": no valid SHA-256 hashes in the file");
-
-        part.etag = newEtag;
-        part.downloaded = true;
+        if (!downloadAndVerify(part.url, part))
+            return fail(error);
     }
 
     // Union of all files (order preserved, duplicates removed).
@@ -772,14 +1021,36 @@ bool Updater::updateHashes(
     if (progressCallback)
         progressCallback("Writing database...");
 
-    std::string output;
-    output.reserve(merged.size() * 65);
+    if (parts.size() == 1)
+    {
+        // Single source: store the exact verified bytes and their detached
+        // signature so local signature checks keep working afterwards.
+        if (!AtomicWrite(hashesPath, parts[0].rawContent, error))
+            return fail(error);
 
-    for (const Digest& d : merged)
-        AppendDigest(output, d);
+        if (!AtomicWrite(SignaturePath(hashesPath), parts[0].signature, error))
+        {
+            std::error_code removeEc;
+            std::filesystem::remove(SignaturePath(hashesPath), removeEc);
+            return fail(error);
+        }
+    }
+    else
+    {
+        // Multiple sources were merged locally: a single upstream detached
+        // signature cannot cover the merged file, so remove any stale .sig.
+        std::string output;
+        output.reserve(merged.size() * 65);
 
-    if (!AtomicWrite(hashesPath, output, error))
-        return fail(error);
+        for (const Digest& d : merged)
+            AppendDigest(output, d);
+
+        if (!AtomicWrite(hashesPath, output, error))
+            return fail(error);
+
+        std::error_code removeEc;
+        std::filesystem::remove(SignaturePath(hashesPath), removeEc);
+    }
 
     // Remember ETags only after the database was written successfully.
     state.checked = now;

@@ -2,81 +2,47 @@
 
 # BladeAntivirus
 
-
 *This project is not supported within the territory of the Russian Federation. If you are from Russia, consider what your state is doing to our cities.*
 
+Open-source antivirus for Windows written in C++20 and Qt 6.
 
+BladeAntivirus scans files using SHA-256 signature matching, YARA rules, and PE heuristics. It also includes real-time folder monitoring, quarantine, exclusions/whitelist controls, and signed hash-database updates.
 
-**An open-source Windows malware detection project built with C++ and Qt.**
+The source code is available under the GPL-3.0 license.
 
-BladeAntivirus is a Windows security project focused on malware detection, file
-scanning, and a modern desktop interface. It is developed to explore practical
-antivirus engineering: signature-based detection, PE analysis, YARA rules,
-threat-intelligence updates, and Windows security APIs.
+## Features
 
-The source code is publicly available and development is ongoing.
-
-## Overview
-
-BladeAntivirus combines a native C++ codebase with a Qt Quick interface to
-provide a desktop environment for malware scanning and protection-related
-functionality:
-
-- File scanning with SHA-256 hash matching against a threat database.
-- YARA rule matching (family, loader, ransomware, stealer and APT rules).
-- PE analysis: section entropy, packer detection, entry-point checks, import
-  analysis and heuristic scoring.
-- Authenticode / catalog signature checks to avoid flagging trusted binaries.
-- Scan cache keyed by path, size and modification time.
-- Threat database updates over HTTPS with ETag caching.
-- System tray integration and optional start with Windows.
-- Real-time folder monitoring (see [Limitations](#limitations)).
-- Quarantine, exclusions, scan history, process scanner, scheduled scans,
-  exportable reports, drag-and-drop and toast notifications.
-
-Feature availability depends on the current release. See the release notes for
-the latest implementation status.
-
-## Technology Stack
-
-| Component | Technology |
-|---|---|
-| Core language | C++20 |
-| User interface | Qt Quick / QML |
-| Build system | CMake 3.25+ |
-| Compiler | MinGW-w64 (13.x) |
-| Detection engine | YARA 4.5, Windows CNG (BCrypt) |
-| Platform | Windows x64 |
+- **Signature scanning** — SHA-256 hash matching against a local threat database. The bundled offline database (`database/hashes.txt`) contains 279,831 hashes and includes the EICAR test hash (`275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f`).
+- **YARA rules** — 71 YARA rule files (114 rule declarations) loaded from the `yara/` directory.
+- **PE analysis** — static checks for suspicious imports, section entropy/packing indicators, and structural anomalies.
+- **Real-time monitoring** — watches user folders with `ReadDirectoryChangesW` and scans files after they are written to disk. Real-time protection state is persisted and restored after restart. This is post-write monitoring, not a kernel or pre-execution filter.
+- **Quarantine** — malicious detections can be quarantined automatically (enabled by default). Quarantining suspicious detections is optional. Quarantine payloads are encrypted with Windows DPAPI and stored with a manifest; restore verifies SHA-256.
+- **Whitelist and exclusions** — exclusions and whitelist entries can be managed in Settings (by path or SHA-256 hash).
+- **Signed database updates** — updates download `hashes.txt` and its detached `hashes.txt.sig` over HTTPS and verify the RSA-2048/SHA-256 signature before replacing the local database. If verification fails, the previous database is kept.
+- **Self-protection** — while running, BladeAntivirus hardens its process and executable DACLs to block tampering/termination by unprivileged processes. Original ACLs are restored on clean exit.
+- **Windows integration** — system tray, optional start with Windows (HKCU Run key), scan history, and quarantine management.
 
 ## Download
 
-Prebuilt binaries are available on the GitHub Releases page.
-
-**[Download BladeAntivirus](https://github.com/blade391off/Blade-Antivirus/releases)**
+Prebuilt binaries are published on the [Releases page](https://github.com/blade391off/Blade-Antivirus/releases).
 
 ## Installation
 
-1. Open the [Releases page](https://github.com/blade391off/Blade-Antivirus/releases).
-2. Download the release archive.
-3. Extract it to a folder (the `database` and `yara` folders must stay next to
-   the executable).
-4. Run `BladeAntivirus.exe`.
+1. Download the release package from [Releases](https://github.com/blade391off/Blade-Antivirus/releases).
+2. Run `BladeAntivirus-Installer.exe` (requests administrator rights) or extract the ZIP.
+3. Keep the `database` and `yara` folders next to `BladeAntivirus.exe`.
 
-The bundled `database/hashes.txt` is used on first start. Press
-**Check for updates** to replace it with the full online list.
+The installer removes the previous installation files but preserves local app data (database/quarantine/settings stored under `%LOCALAPPDATA%\BladeAntivirus\BladeAntivirus`).
 
-## Building from Source
+## Building from source
 
 Requirements:
 
-- Qt 6.8 or newer (Core, Gui, Qml, Quick, QuickControls2, Widgets, Network)
+- Qt 6.8+ (Core, Gui, Qml, Quick, QuickControls2, Widgets, Network, Sql)
 - CMake 3.25+
 - MinGW-w64 with C++20 support
-- YARA 4.5 built as a static library
+- YARA 4.5 static library
 - Static OpenSSL `libcrypto`
-
-YARA and OpenSSL are not vendored. Point the build at your own copies; both are
-CMake cache variables, so no source edits are needed:
 
 ```bash
 cmake -S . -B build -G "MinGW Makefiles" ^
@@ -87,79 +53,52 @@ cmake -S . -B build -G "MinGW Makefiles" ^
 cmake --build build -j
 ```
 
-A preset is available for the reference toolchain:
+Preset (reference toolchain):
 
 ```bash
 cmake --preset mingw-msys2
 cmake --build --preset default
 ```
 
-After every build the `database` and `yara` folders are copied next to the
-executable. YARA rules are looked up in this order:
+After build, the `database` and `yara` folders are copied next to the executable.
 
-1. `BLADE_YARA_DIR` environment variable
-2. `<folder with the executable>/yara`
-3. `<source tree>/yara` (development builds)
+## Database updates
 
-## Limitations
+The updater expects a signed database:
 
-- **Real-time protection is monitoring, not interception.** Files are scanned
-  after they are written to disk using `ReadDirectoryChangesW`. Blocking a file
-  before it is executed requires a kernel minifilter driver, which this project
-  does not implement. Do not rely on it as an on-access scanner.
-- Hash matching only detects known samples; heuristics and YARA cover the rest
-  with a higher false-positive rate.
-- The bundled database is a small starter set. Run an update to get the full
-  list.
-- **Detection levels.** A hash-database hit is reported as *malicious*. A YARA
-  match on its own is reported as *suspicious* unless the PE heuristics also
-  flag the file, so a single over-broad rule cannot condemn a clean program.
-  Signed files matching only YARA rules are additionally marked as a possible
-  false positive.
-- **Rules that cannot be compiled are skipped, not fatal.** YARA refuses to
-  accept more files after an error, so the engine retries the ruleset with the
-  offending file blocked and keeps everything else. Rules that need modules this
-  libyara build lacks (`macho`, `dotnet`, `elf`) or that redefine an existing
-  rule identifier are logged and skipped. The bundled rules require the `pe`,
-  `hash` and `math` modules.
-- YARA compilation happens on every engine start (about two seconds for the
-  bundled ruleset).
+- `hashes.txt` — SHA-256 hashes (one per line)
+- `hashes.txt.sig` — detached RSA-2048 PKCS#1 v1.5 / SHA-256 signature
 
-## Security Notice
+Default update source:
 
-> **Notice:** This project is not supported within the territory of the Russian Federation.
+```text
+https://github.com/blade391off/Blade-Antivirus/releases/download/database-latest/hashes.txt
+```
 
-BladeAntivirus is an experimental security project and **is not a replacement
-for Microsoft Defender or another established security solution**. Detection
-results may be incomplete, and false positives or missed detections are
-possible. Do not rely on BladeAntivirus as your only layer of protection.
+`database-latest` is a separate release tag intended for signed database assets. Until it is published, the app keeps the bundled/local database.
 
-Use caution when handling suspicious files. Do not execute unknown samples on a
-production system.
+Maintainer scripts:
+
+- `tools/Build-SignedDatabase.ps1` — builds/deduplicates `database/hashes.txt`, signs it with `blade_sign.pfx`, and writes `database/hashes.txt.sig`. Use `-Publish` only when intentionally publishing the signed database release.
+- `tools/Build-Installer.ps1` — compiles the installer with an embedded manifest (`requireAdministrator`) and embedded ZIP.
+
+## Technical notes
+
+- A hash-database hit is reported as malicious. YARA/heuristic detections can be reported as suspicious depending on the scan result.
+- Real-time protection scans files after write events; it does not block process creation or file execution at kernel level.
+- The local quarantine store is under `%LOCALAPPDATA%\BladeAntivirus\BladeAntivirus\quarantine`.
+- The EICAR test file is a standard antivirus test string (not real malware): <https://www.eicar.org/download-anti-malware-testfile/>.
 
 ## Contributing
 
-Contributions, bug reports, and technical feedback are welcome.
+Bug reports and pull requests are welcome.
 
-Before submitting a change:
+- Keep changes focused and consistent with the existing codebase.
+- Include reproduction steps for bugs.
+- Do not submit real malware samples or secrets.
 
-1. Review the existing project structure and conventions.
-2. Keep changes focused and document relevant behavior.
-3. Include clear reproduction steps when reporting a bug.
-4. Avoid submitting confidential information, credentials, or live malicious
-   files.
-
-Please use the repository's issue tracker for bug reports and feature requests.
+Use the [issue tracker](https://github.com/blade391off/Blade-Antivirus/issues) for bug reports and feature requests.
 
 ## License
 
-BladeAntivirus is distributed under the **GNU General Public License v3.0
-(GPL-3.0)**. You may use, study, modify, and redistribute the software under the
-terms of the license. Redistribution and distribution of modified versions must
-comply with the applicable GPL-3.0 requirements.
-
-See [LICENSE](LICENSE) for the full license text.
-
----
-
-**Repository:** [blade391off/Blade-Antivirus](https://github.com/blade391off/Blade-Antivirus)
+BladeAntivirus is distributed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE).

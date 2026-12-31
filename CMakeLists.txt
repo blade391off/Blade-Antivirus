@@ -115,12 +115,20 @@ target_compile_definitions(BladeAntivirus PRIVATE
 # Keep the shipped data next to the executable so a clean machine can scan
 # before the first successful update. Without this the only source of
 # hashes.txt was the network.
+set(BLADE_COPY_DB_SIG_CMD ${CMAKE_COMMAND} -E true)
+if(EXISTS "${PROJECT_ROOT}/database/hashes.txt.sig")
+    set(BLADE_COPY_DB_SIG_CMD ${CMAKE_COMMAND} -E copy_if_different
+        "${PROJECT_ROOT}/database/hashes.txt.sig"
+        "$<TARGET_FILE_DIR:BladeAntivirus>/database/hashes.txt.sig")
+endif()
+
 add_custom_command(TARGET BladeAntivirus POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:BladeAntivirus>/database"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${PROJECT_ROOT}/database/hashes.txt"
         "$<TARGET_FILE_DIR:BladeAntivirus>/database/hashes.txt"
+    COMMAND ${BLADE_COPY_DB_SIG_CMD}
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${PROJECT_ROOT}/yara"
         "$<TARGET_FILE_DIR:BladeAntivirus>/yara"

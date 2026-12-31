@@ -141,6 +141,8 @@ namespace blade::database
         if (directory.empty())
             return {};
 
-        return directory / "hashes.db";
+        // Text updates write hashes.txt; hashes.db is reserved for the
+        // optional SQLite format produced elsewhere.
+        return directory / "hashes.txt";
     }
 }

@@ -17,6 +17,8 @@ include "./CVE/CVE-2026-81578.yar"
 
 include "./Generic/Generic_Malware.yar"
 
+include "./Generic/Popular_Families.yar"
+
 include "./HackTools/Chisel_Ligolo.yar"
 include "./HackTools/Cobalt_Strike.yar"
 include "./HackTools/Impacket_Tools.yar"

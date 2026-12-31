@@ -1,7 +1,5 @@
 #pragma once
 
-#include "../updater/updater.h"
-
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -16,6 +14,15 @@ public:
    
     static std::vector<std::string> loadSources(
         const std::filesystem::path& configPath);
+
+    // Verifies a detached RSA PKCS#1 / SHA-256 signature over `data` using
+    // the embedded project public key (CNG). Used for every downloaded
+    // database file before it is allowed to touch hashes.txt.
+    static bool verifyDetachedSignature(
+        const std::string& data,
+        const std::string& signature,
+        std::string& error
+    );
 
     bool updateHashes(
         const std::filesystem::path& hashesPath,

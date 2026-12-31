@@ -2,23 +2,30 @@
 #include "../database/database_locator.h"
 #include "../scanner/scanner.h"
 #include "../updater/updater.h"
+#include "../protection/canary_protection.h"
 
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileDevice>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutexLocker>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
 #include <QUrl>
+#include <QUuid>
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -31,18 +38,27 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
 
 #include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace
 {
-    constexpr int kAutoUpdateIntervalMs = (1 * 60 + 59) * 60 * 1000; // 1 h 59 min
+    constexpr int kAutoUpdateIntervalMs = 60 * 60 * 1000; // hourly
     constexpr int kFirstUpdateDelayMs = 30 * 1000;      // let the network come up
     constexpr int kRetryBaseDelayMs = 10 * 60 * 1000;   // doubles per failure
+
+    // Quarantine payload format:
+    //   8-byte magic "BLDQDP1\n", then [uint32 LE size][DPAPI blob] per 4 MiB chunk.
+    // Every DPAPI call uses CRYPTPROTECT_UI_FORBIDDEN so background threads never
+    // block on a system prompt.
+    const QByteArray kQuarantineMagic("BLDQDP1\n", 8);
+    constexpr qint64 kQuarantineChunkSize = 4 * 1024 * 1024;
+    constexpr quint32 kMaxEncryptedChunkSize = 8u * 1024u * 1024u;
+    constexpr qint64 kMaxPlaintextBytes = 2LL * 1024 * 1024 * 1024;
 
     // The updated database lives in the per-user data dir (writable, so the
     // updater works even when the app sits in Program Files). A copy shipped
@@ -58,6 +74,271 @@ namespace
     {
         return QString::fromStdWString(
             blade::database::locateHashes().wstring());
+    }
+
+    QString autostartRegistryPath()
+    {
+        return QStringLiteral(
+            "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    }
+
+    QString autostartValueName()
+    {
+        return QStringLiteral("BladeAntivirus");
+    }
+
+    // Normalizes user input (including file:// URLs) without requiring the
+    // file to exist: falls back to the absolute cleaned path.
+    QString normalizeLocalPath(const QString& input)
+    {
+        QString p = input.trimmed();
+        if (p.isEmpty())
+            return {};
+
+        if (p.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+            const QString local = QUrl(p).toLocalFile();
+            if (!local.isEmpty())
+                p = local;
+        }
+
+        const QFileInfo info(p);
+        const QString canonical = info.canonicalFilePath();
+        if (!canonical.isEmpty())
+            return QDir::cleanPath(canonical);
+
+        const QString absolute = info.absoluteFilePath();
+        return absolute.isEmpty() ? QString() : QDir::cleanPath(absolute);
+    }
+
+    // Cheap non-I/O clean for hot loops (paths from QDirIterator are already absolute).
+    QString cleanComparablePath(const QString& path)
+    {
+        if (path.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+            const QString local = QUrl(path).toLocalFile();
+            if (!local.isEmpty())
+                return QDir::cleanPath(local);
+        }
+        return QDir::cleanPath(path);
+    }
+
+    // Boundary-aware match: `dir` matches `dir` itself or `dir/...`, never `dir2`.
+    bool matchesPathRule(const QString& cleanCandidate, const QString& cleanRule)
+    {
+        if (cleanRule.isEmpty() || cleanRule == QLatin1String(".") || cleanRule == QLatin1String("/"))
+            return false;
+
+        if (cleanCandidate.compare(cleanRule, Qt::CaseInsensitive) == 0)
+            return true;
+
+        const QString prefix = cleanRule.endsWith(QLatin1Char('/'))
+            ? cleanRule
+            : cleanRule + QLatin1Char('/');
+
+        return cleanCandidate.startsWith(prefix, Qt::CaseInsensitive);
+    }
+
+    bool isValidSha256Hex(const QString& hash)
+    {
+        if (hash.size() != 64)
+            return false;
+        for (const QChar c : hash) {
+            const ushort u = c.unicode();
+            const bool hex = (u >= '0' && u <= '9')
+                || (u >= 'a' && u <= 'f')
+                || (u >= 'A' && u <= 'F');
+            if (!hex)
+                return false;
+        }
+        return true;
+    }
+
+    bool isValidQuarantineId(const QString& id)
+    {
+        if (id.isEmpty() || id.size() > 64)
+            return false;
+
+        bool hasAlnum = false;
+        for (const QChar c : id) {
+            const ushort u = c.unicode();
+            const bool hex = (u >= '0' && u <= '9')
+                || (u >= 'a' && u <= 'f')
+                || (u >= 'A' && u <= 'F');
+            if (hex) {
+                hasAlnum = true;
+                continue;
+            }
+            if (u == '-')
+                continue;
+            return false;
+        }
+        return hasAlnum;
+    }
+
+    bool writeU32LE(QFileDevice& out, quint32 value)
+    {
+        const char b[4] = {
+            static_cast<char>(value & 0xFFu),
+            static_cast<char>((value >> 8) & 0xFFu),
+            static_cast<char>((value >> 16) & 0xFFu),
+            static_cast<char>((value >> 24) & 0xFFu)
+        };
+        return out.write(b, 4) == 4;
+    }
+
+    quint32 readU32LE(const uchar* p)
+    {
+        return static_cast<quint32>(p[0])
+            | (static_cast<quint32>(p[1]) << 8)
+            | (static_cast<quint32>(p[2]) << 16)
+            | (static_cast<quint32>(p[3]) << 24);
+    }
+
+    // DPAPI-encrypts sourcePath into destPath atomically (via QSaveFile) and
+    // returns the SHA-256 and plaintext size of the original file.
+    bool encryptFileTo(const QString& sourcePath, const QString& destPath,
+                       QByteArray& sha256HexOut, qint64& plainSizeOut)
+    {
+        QFile source(sourcePath);
+        if (!source.open(QIODevice::ReadOnly))
+            return false;
+
+        QSaveFile dest(destPath);
+        if (!dest.open(QIODevice::WriteOnly))
+            return false;
+
+        if (dest.write(kQuarantineMagic) != kQuarantineMagic.size())
+            return false;
+
+        QCryptographicHash hasher(QCryptographicHash::Sha256);
+        qint64 total = 0;
+
+        for (;;) {
+            const QByteArray chunk = source.read(kQuarantineChunkSize);
+            if (chunk.isEmpty()) {
+                if (source.error() != QFileDevice::NoError)
+                    return false;
+                break;
+            }
+
+            hasher.addData(chunk);
+            total += chunk.size();
+
+            DATA_BLOB input{};
+            input.cbData = static_cast<DWORD>(chunk.size());
+            input.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(chunk.constData()));
+
+            DATA_BLOB output{};
+            if (!CryptProtectData(
+                    &input, L"BladeAntivirus quarantine", nullptr, nullptr, nullptr,
+                    CRYPTPROTECT_UI_FORBIDDEN, &output))
+                return false;
+
+            const bool ok = writeU32LE(dest, output.cbData)
+                && dest.write(reinterpret_cast<const char*>(output.pbData),
+                              static_cast<qint64>(output.cbData))
+                    == static_cast<qint64>(output.cbData);
+            LocalFree(output.pbData);
+
+            if (!ok)
+                return false;
+        }
+
+        if (!dest.commit())
+            return false;
+
+        sha256HexOut = hasher.result().toHex();
+        plainSizeOut = total;
+        return true;
+    }
+
+    bool decryptBytesToPlain(const QByteArray& cipher, QByteArray& plainOut)
+    {
+        DATA_BLOB input{};
+        input.cbData = static_cast<DWORD>(cipher.size());
+        input.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(cipher.constData()));
+
+        DATA_BLOB output{};
+        if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr,
+                                CRYPTPROTECT_UI_FORBIDDEN, &output))
+            return false;
+
+        plainOut = QByteArray(
+            reinterpret_cast<const char*>(output.pbData),
+            static_cast<qsizetype>(output.cbData));
+        LocalFree(output.pbData);
+        return true;
+    }
+
+    bool decryptFileToBytes(const QString& sourcePath, QByteArray& plainOut)
+    {
+        plainOut.clear();
+        QFile file(sourcePath);
+        if (!file.open(QIODevice::ReadOnly))
+            return false;
+
+        const QByteArray raw = file.readAll();
+        file.close();
+
+        if (raw.isEmpty())
+            return false;
+
+        // Legacy whole-file DPAPI format (no framing magic).
+        if (!raw.startsWith(kQuarantineMagic))
+            return decryptBytesToPlain(raw, plainOut);
+
+        const uchar* data = reinterpret_cast<const uchar*>(raw.constData());
+        const qsizetype size = raw.size();
+        qsizetype offset = kQuarantineMagic.size();
+
+        while (offset < size) {
+            if (offset + 4 > size)
+                return false;
+
+            const quint32 cb = readU32LE(data + offset);
+            offset += 4;
+
+            if (cb == 0 || cb > kMaxEncryptedChunkSize
+                || static_cast<qint64>(offset) + cb > size)
+                return false;
+
+            if (plainOut.size() + static_cast<qint64>(cb) > kMaxPlaintextBytes)
+                return false;
+
+            QByteArray plainChunk;
+            if (!decryptBytesToPlain(
+                    QByteArray(reinterpret_cast<const char*>(data + offset),
+                               static_cast<qsizetype>(cb)),
+                    plainChunk))
+                return false;
+
+            plainOut.append(plainChunk);
+            offset += static_cast<qsizetype>(cb);
+        }
+
+        return true;
+    }
+
+    bool forceRemoveFile(const QString& path)
+    {
+        const QString native = QDir::toNativeSeparators(path);
+        SetFileAttributesW(
+            reinterpret_cast<LPCWSTR>(native.utf16()), FILE_ATTRIBUTE_NORMAL);
+        return QFile::remove(path);
+    }
+
+    int removeMatching(QStringList& list, const QString& value)
+    {
+        const QString clean = normalizeLocalPath(value);
+        int removed = 0;
+        for (int i = list.size() - 1; i >= 0; --i) {
+            if (list[i].compare(value, Qt::CaseInsensitive) == 0
+                || (!clean.isEmpty()
+                    && list[i].compare(clean, Qt::CaseInsensitive) == 0)) {
+                list.removeAt(i);
+                ++removed;
+            }
+        }
+        return removed;
     }
 
     // Lowers CPU, I/O and memory priority of the calling thread so scans and
@@ -93,7 +374,13 @@ namespace
         QStringList roots;
 
         for (const QString& folder : input) {
-            const QString canonical = QFileInfo(folder).canonicalFilePath();
+            QString raw = folder;
+            if (raw.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+                const QString local = QUrl(raw).toLocalFile();
+                if (!local.isEmpty())
+                    raw = local;
+            }
+            const QString canonical = QFileInfo(raw).canonicalFilePath();
 
             if (!canonical.isEmpty()
                 && !roots.contains(canonical, Qt::CaseInsensitive)) {
@@ -121,78 +408,7 @@ namespace
                 result.append(roots[i]);
         }
 
-            return result;
-    }
-
-    // DPAPI-based file encryption for quarantine. The key is bound to the
-    // current user, so quarantined malware cannot be read by other users or
-    // restored without this machine/profile.
-    bool protectFile(const QString& path)
-    {
-        QFile file(path);
-
-        if (!file.open(QIODevice::ReadOnly))
-            return false;
-
-        const QByteArray plain = file.readAll();
-        file.close();
-
-        DATA_BLOB input{};
-        input.cbData = static_cast<DWORD>(plain.size());
-        input.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(plain.constData()));
-
-        DATA_BLOB output{};
-
-        if (!CryptProtectData(&input, L"BladeAntivirus quarantine", nullptr, nullptr, nullptr, 0, &output))
-            return false;
-
-        QFile out(path);
-
-        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        {
-            LocalFree(output.pbData);
-            return false;
-        }
-
-        out.write(reinterpret_cast<const char*>(output.pbData), static_cast<qint64>(output.cbData));
-        out.close();
-
-        LocalFree(output.pbData);
-        return true;
-    }
-
-    bool unprotectFile(const QString& path)
-    {
-        QFile file(path);
-
-        if (!file.open(QIODevice::ReadOnly))
-            return false;
-
-        const QByteArray cipher = file.readAll();
-        file.close();
-
-        DATA_BLOB input{};
-        input.cbData = static_cast<DWORD>(cipher.size());
-        input.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(cipher.constData()));
-
-        DATA_BLOB output{};
-
-        if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, 0, &output))
-            return false;
-
-        QFile out(path);
-
-        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        {
-            LocalFree(output.pbData);
-            return false;
-        }
-
-        out.write(reinterpret_cast<const char*>(output.pbData), static_cast<qint64>(output.cbData));
-        out.close();
-
-        LocalFree(output.pbData);
-        return true;
+        return result;
     }
 }
 
@@ -205,31 +421,67 @@ AntivirusController::AntivirusController(QObject* parent)
     // before the first read so an upgrade does not look like "not found".
     blade::database::migrateLegacyDatabase();
 
+    // Load persisted settings (including desired realtime / canary / update
+    // toggles) before starting any timers.
+    loadSettings();
+
     m_updateTimer.setInterval(kAutoUpdateIntervalMs);
     m_updateTimer.setTimerType(Qt::VeryCoarseTimer);
 
     connect(&m_updateTimer, &QTimer::timeout, this, [this]() {
-        startUpdate(false);
+        if (m_automaticUpdatesEnabled)
+            startUpdate(false);
     });
 
-    m_updateTimer.start();
+    if (m_automaticUpdatesEnabled)
+        m_updateTimer.start();
 
     // Report a missing database right away instead of waiting for the first
     // scan attempt to fail. Queued so the QML side is already connected.
     QTimer::singleShot(0, this, [this]() { publishDatabaseStatus(); });
-
-    // Load persisted settings (exclusions, scheduled scan) and wire the
-    // scheduled-scan timer to run a full scan.
-    loadSettings();
 
     connect(&m_scheduledScanTimer, &QTimer::timeout, this, [this]() {
         if (!m_scanning.load())
             startFullScan();
     });
 
+    // Real-time protection lifecycle <-> UI switches and notifications.
+    connect(&m_realtimeProtection, &RealtimeProtection::activeChanged,
+            this, &AntivirusController::realtimeProtectionEnabledChanged);
+    connect(&m_realtimeProtection, &RealtimeProtection::statusChanged,
+            this, &AntivirusController::statusChanged);
+
+    // Realtime detections arrive on the GUI thread (m_realtimeProtection lives
+    // there; m_queue forwards via queued connection). Handle auto-quarantine
+    // here and emit controller notifications ONCE with truthful details.
+    connect(&m_realtimeProtection, &RealtimeProtection::fileScanned,
+            this,
+            [this](const QString& path, const QString& verdict,
+                   const QString& sha256, const QString& details) {
+                if (verdict != QLatin1String("MALICIOUS")
+                    && verdict != QLatin1String("SUSPICIOUS"))
+                    return;
+
+                if (isExcluded(path) || isWhitelisted(path, sha256))
+                    return;
+
+                const QString reported =
+                    handleAutoQuarantine(path, verdict, sha256, details);
+
+                emit fileScanned(path, verdict, sha256, reported);
+                emit threatDetected(path, verdict, reported);
+            });
+
+    // Restore real-time protection across restarts if it was enabled.
+    QTimer::singleShot(1500, this, [this]() {
+        if (m_realtimeProtectionDesired)
+            applyRealtimeProtection();
+    });
+
     // First check shortly after launch (also right after login via autostart).
     QTimer::singleShot(kFirstUpdateDelayMs, this, [this]() {
-        startUpdate(false);
+        if (m_automaticUpdatesEnabled)
+            startUpdate(false);
     });
 
     // Failed update: retry sooner than the regular cycle, with back-off
@@ -238,10 +490,11 @@ AntivirusController::AntivirusController(QObject* parent)
         if (ok) {
             m_updateFailures = 0;
 
-            // The first successful update turns a silent "missing database"
-            // into a working install; reflect that in the UI.
-            if (!m_databaseAvailable)
-                publishDatabaseStatus();
+            // Reflect new database state and reload hashes in real-time
+            // protection so newly downloaded signatures take effect at once.
+            publishDatabaseStatus();
+            if (m_realtimeProtectionDesired)
+                applyRealtimeProtection();
 
             return;
         }
@@ -251,7 +504,10 @@ AntivirusController::AntivirusController(QObject* parent)
         const int shift = std::min(m_updateFailures - 1, 4);
         const int delay = std::min(kRetryBaseDelayMs << shift, kAutoUpdateIntervalMs);
 
-        QTimer::singleShot(delay, this, [this]() { startUpdate(false); });
+        QTimer::singleShot(delay, this, [this]() {
+            if (m_automaticUpdatesEnabled)
+                startUpdate(false);
+        });
     });
 }
 
@@ -281,6 +537,14 @@ void AntivirusController::publishDatabaseStatus()
 
 AntivirusController::~AntivirusController()
 {
+    // Never touch m_canary here: CanaryProtection may already have been
+    // destroyed (it is constructed after this controller on the stack).
+    m_canary = nullptr;
+
+    m_updateTimer.stop();
+    m_scheduledScanTimer.stop();
+    m_realtimeProtection.stop();
+
     // Without this, closing the window during a full scan hangs until it ends.
     m_stopRequested.store(true);
 
@@ -392,9 +656,13 @@ void AntivirusController::checkUpdates()
 }
 
 // manual = button/tray click (reports progress and "already running");
-// automatic runs stay quiet while a scan is showing its own status.
+// automatic runs stay quiet while a scan is showing its own status and
+// honour the persisted automaticUpdatesEnabled switch.
 void AntivirusController::startUpdate(bool manual)
 {
+    if (!manual && !m_automaticUpdatesEnabled)
+        return;
+
     if (m_updating.exchange(true)) {
         if (manual)
             emit statusChanged("An update is already running.");
@@ -424,7 +692,8 @@ void AntivirusController::startUpdate(bool manual)
                 };
 
                 // dir/sources.txt (one https URL per line) overrides the
-                // built-in list; see Updater::defaultSources().
+                // built-in signed feed; every source must still pass
+                // RSA signature verification before being applied.
                 const std::vector<std::string> sources =
                     Updater::loadSources(toPath(dir + "/sources.txt"));
 
@@ -435,7 +704,7 @@ void AntivirusController::startUpdate(bool manual)
                     toPath(dir + "/update_state.txt"),
                     sources,
                     report,
-                    false,
+                    manual,
                     [this, manual](const std::string& message) {
                         if (manual)
                             emit statusChanged(QString::fromStdString(message));
@@ -535,12 +804,87 @@ void AntivirusController::startScan(const QStringList& folders)
                     QElapsedTimer progressTimer;
                     progressTimer.start();
 
+                    const auto processFile = [&](const QString& path) {
+                        if (m_stopRequested.load())
+                            return;
+
+                        if (isExcluded(path)) {
+                            ++skipped;
+                            return;
+                        }
+
+                        ++scanned;
+
+                        const ScanResult result = scanner.scan(
+                            std::filesystem::path(path.toStdWString()));
+                        const QString verdict =
+                            QString::fromStdString(result.verdict);
+                        const QString sha256 =
+                            QString::fromStdString(result.sha256);
+
+                        // Whitelist overrides any detection.
+                        if (isWhitelisted(path, sha256))
+                            return;
+
+                        QString details = QString::fromStdString(result.details);
+
+                        if (verdict == QLatin1String("MALICIOUS")
+                            || verdict == QLatin1String("SUSPICIOUS")) {
+                            details = handleAutoQuarantine(
+                                path, verdict, sha256, details);
+                            if (details.isEmpty()) {
+                                details = verdict == QLatin1String("MALICIOUS")
+                                    ? QStringLiteral("Malicious file detected")
+                                    : QStringLiteral("Suspicious file detected");
+                            }
+                        }
+
+                        ScanEntry entry;
+                        entry.path = path;
+                        entry.verdict = verdict;
+                        entry.sha256 = sha256;
+                        entry.details = details;
+                        m_lastScanResults.push_back(entry);
+
+                        if (verdict == QLatin1String("MALICIOUS")) {
+                            ++detected;
+                            emit fileScanned(path, verdict, sha256, details);
+                            emit threatDetected(path, verdict, details);
+                        }
+                        else if (verdict == QLatin1String("SUSPICIOUS")) {
+                            ++suspicious;
+                            emit fileScanned(path, verdict, sha256, details);
+                            emit threatDetected(path, verdict, details);
+                        }
+                        else if (verdict == QLatin1String("ERROR")) {
+                            ++errors;
+                        }
+                        else if (verdict == QLatin1String("SKIPPED")) {
+                            ++skipped;
+                        }
+
+                        if (progressTimer.hasExpired(250)) {
+                            emit scanProgress(
+                                QString("Checked %1 files...").arg(scanned));
+                            emit scanStats(
+                                scanned, detected, suspicious, errors, skipped,
+                                totalTimer.elapsed(),
+                                QDir::toNativeSeparators(path));
+                            progressTimer.restart();
+                        }
+                    };
+
                     for (const QString& root : roots) {
                         if (m_stopRequested.load())
                             break;
 
-                        // Hidden and System are included on purpose:
-                        // malware loves hidden/system attributes.
+                        // Support scanning individual files (drag & drop,
+                        // process scan) as well as whole folders.
+                        if (QFileInfo(root).isFile()) {
+                            processFile(root);
+                            continue;
+                        }
+
                         QDirIterator it(
                             root,
                             QDir::Files
@@ -554,82 +898,7 @@ void AntivirusController::startScan(const QStringList& folders)
                             if (m_stopRequested.load())
                                 break;
 
-                            const QString path = it.next();
-
-                            if (isExcluded(path)) {
-                                ++skipped;
-                                continue;
-                            }
-
-                            ++scanned;
-
-                            const ScanResult result = scanner.scan(
-                                std::filesystem::path(path.toStdWString()));
-                            const QString verdict =
-                                QString::fromStdString(result.verdict);
-
-                            // Whitelist overrides any detection.
-                            if (isWhitelisted(path, QString::fromStdString(result.sha256))) {
-                                // Skip reporting, treat as clean.
-                                continue;
-                            }
-
-                            // Remember for export / history.
-                            ScanEntry entry;
-                            entry.path = path;
-                            entry.verdict = verdict;
-                            entry.sha256 = QString::fromStdString(result.sha256);
-                            entry.details = QString::fromStdString(result.details);
-                            m_lastScanResults.push_back(entry);
-
-                            // Only report interesting files. Emitting a queued
-                            // signal per file floods the GUI event loop on a full scan.
-                            if (verdict == "MALICIOUS") {
-                                ++detected;
-                                emit fileScanned(
-                                    path,
-                                    verdict,
-                                    QString::fromStdString(result.sha256),
-                                    result.details.empty()
-                                        ? QStringLiteral("Malicious file detected")
-                                        : QString::fromStdString(result.details));
-
-                                emit threatDetected(
-                                    path, verdict,
-                                    result.details.empty()
-                                        ? QStringLiteral("Malicious file detected")
-                                        : QString::fromStdString(result.details));
-                            }
-                            else if (verdict == "SUSPICIOUS") {
-                                ++suspicious;
-                                emit fileScanned(
-                                    path,
-                                    verdict,
-                                    QString::fromStdString(result.sha256),
-                                    QString::fromStdString(result.details));
-
-                                emit threatDetected(
-                                    path, verdict,
-                                    QString::fromStdString(result.details));
-                            }
-                            else if (verdict == "ERROR") {
-                                // Locked/system files are normal on a full scan;
-                                // they are only counted, not reported one by one.
-                                ++errors;
-                            }
-                            else if (verdict == "SKIPPED") {
-                                ++skipped;
-                            }
-
-                            if (progressTimer.hasExpired(250)) {
-                                emit scanProgress(
-                                    QString("Checked %1 files...").arg(scanned));
-                                emit scanStats(
-                                    scanned, detected, suspicious, errors, skipped,
-                                    totalTimer.elapsed(),
-                                    QDir::toNativeSeparators(path));
-                                progressTimer.restart();
-                            }
+                            processFile(it.next());
                         }
                     }
 
@@ -689,33 +958,89 @@ void AntivirusController::startScan(const QStringList& folders)
         }
     );
 }
-// ===================== NEW FEATURES =====================
 
-QStringList AntivirusController::exclusions() const { return m_exclusions; }
-
-void AntivirusController::addExclusion(const QString& path) {
-    const QString canonical = QFileInfo(path).canonicalFilePath();
-    if (canonical.isEmpty() || m_exclusions.contains(canonical, Qt::CaseInsensitive)) return;
-    m_exclusions.append(canonical);
-    saveSettings();
-    emit exclusionsChanged();
+QStringList AntivirusController::exclusions() const
+{
+    QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+    return m_exclusions;
 }
 
-void AntivirusController::removeExclusion(const QString& path) {
-    m_exclusions.removeAll(path);
+void AntivirusController::addExclusion(const QString& path)
+{
+    const QString canonical = normalizeLocalPath(path);
+    if (canonical.isEmpty() || canonical == QLatin1String("."))
+        return;
+
+    bool changed = false;
+    bool restartRealtime = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        if (!m_exclusions.contains(canonical, Qt::CaseInsensitive)) {
+            m_exclusions.append(canonical);
+            changed = true;
+            restartRealtime = m_realtimeProtectionDesired && m_realtimeProtection.active();
+        }
+    }
+
+    if (!changed)
+        return;
+
     saveSettings();
     emit exclusionsChanged();
+
+    if (restartRealtime)
+        applyRealtimeProtection();
 }
 
-void AntivirusController::clearExclusions() {
-    m_exclusions.clear();
+void AntivirusController::removeExclusion(const QString& path)
+{
+    bool changed = false;
+    bool restartRealtime = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        changed = removeMatching(m_exclusions, path) > 0;
+        restartRealtime = changed && m_realtimeProtectionDesired && m_realtimeProtection.active();
+    }
+
+    if (!changed)
+        return;
+
     saveSettings();
     emit exclusionsChanged();
+
+    if (restartRealtime)
+        applyRealtimeProtection();
 }
 
-bool AntivirusController::isExcluded(const QString& path) const {
-    for (const QString& exclusion : m_exclusions)
-        if (path.startsWith(exclusion, Qt::CaseInsensitive)) return true;
+void AntivirusController::clearExclusions()
+{
+    bool changed = false;
+    bool restartRealtime = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        changed = !m_exclusions.isEmpty();
+        m_exclusions.clear();
+        restartRealtime = changed && m_realtimeProtectionDesired && m_realtimeProtection.active();
+    }
+
+    if (!changed)
+        return;
+
+    saveSettings();
+    emit exclusionsChanged();
+
+    if (restartRealtime)
+        applyRealtimeProtection();
+}
+
+bool AntivirusController::isExcluded(const QString& path) const
+{
+    const QString candidate = cleanComparablePath(path);
+    QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+    for (const QString& exclusion : m_exclusions) {
+        if (matchesPathRule(candidate, cleanComparablePath(exclusion)))
+            return true;
+    }
     return false;
 }
 
@@ -746,86 +1071,261 @@ void AntivirusController::scanRunningProcesses() {
 
 QString AntivirusController::quarantineRoot() const { return dataDir() + "/quarantine"; }
 
-bool AntivirusController::quarantineFile(const QString& path) {
-    QFileInfo info(path);
-    if (!info.exists() || !info.isFile()) return false;
-    const QString id = QString::number(QDateTime::currentMSecsSinceEpoch());
+bool AntivirusController::quarantineFile(const QString& path)
+{
+    QMutexLocker<QRecursiveMutex> locker(&m_quarantineMutex);
+
+    const QString cleanPath = normalizeLocalPath(path);
+    if (cleanPath.isEmpty())
+        return false;
+
+    const QFileInfo info(cleanPath);
+    if (!info.exists() || !info.isFile() || info.isSymLink())
+        return false;
+
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
     const QString dir = quarantineRoot() + "/" + id;
-    QDir().mkpath(dir);
-    const QString destination = dir + "/" + info.fileName();
-    if (!QFile::rename(path, destination)) return false;
-    protectFile(destination);
-    QJsonObject manifest;
-    manifest["id"] = id; manifest["originalPath"] = path;
-    manifest["fileName"] = info.fileName();
-    manifest["quarantinedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    manifest["size"] = static_cast<qint64>(info.size());
-    QFile mf(dir + "/manifest.json");
-    if (mf.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        mf.write(QJsonDocument(manifest).toJson(QJsonDocument::Indented));
-        mf.close();
+    if (!QDir().mkpath(dir))
+        return false;
+
+    const QString payloadPath = dir + "/payload.bin";
+    QByteArray sha256Hex;
+    qint64 plainSize = 0;
+
+    if (!encryptFileTo(cleanPath, payloadPath, sha256Hex, plainSize)) {
+        QDir(dir).removeRecursively();
+        return false;
     }
+
+    QJsonObject manifest;
+    manifest["id"] = id;
+    manifest["originalPath"] = cleanPath;
+    manifest["fileName"] = info.fileName();
+    manifest["sha256"] = QString::fromLatin1(sha256Hex);
+    manifest["quarantinedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    manifest["size"] = plainSize;
+    manifest["encrypted"] = true;
+
+    QSaveFile mf(dir + "/manifest.json");
+    const QByteArray json = QJsonDocument(manifest).toJson(QJsonDocument::Indented);
+    if (!mf.open(QIODevice::WriteOnly)
+        || mf.write(json) != json.size()
+        || !mf.commit()) {
+        QDir(dir).removeRecursively();
+        return false;
+    }
+
+    // Only remove the original once the encrypted copy and manifest are safely
+    // committed to disk. If deletion fails, roll back the quarantine entry so
+    // the caller is never told a still-present file was quarantined.
+    if (!forceRemoveFile(cleanPath)) {
+        QDir(dir).removeRecursively();
+        return false;
+    }
+
+    locker.unlock();
+    emit quarantineChanged();
     return true;
 }
 
-bool AntivirusController::restoreQuarantined(const QString& id) {
+bool AntivirusController::restoreQuarantined(const QString& id)
+{
+    if (!isValidQuarantineId(id))
+        return false;
+
+    QMutexLocker<QRecursiveMutex> locker(&m_quarantineMutex);
+
     const QString dir = quarantineRoot() + "/" + id;
     QFile mf(dir + "/manifest.json");
-    if (!mf.open(QIODevice::ReadOnly)) return false;
+    if (!mf.open(QIODevice::ReadOnly))
+        return false;
     const QJsonDocument doc = QJsonDocument::fromJson(mf.readAll());
     mf.close();
-    const QString originalPath = doc.object().value("originalPath").toString();
-    const QString fileName = doc.object().value("fileName").toString();
-    if (originalPath.isEmpty() || fileName.isEmpty()) return false;
-    const QString source = dir + "/" + fileName;
-    if (!QFile::exists(source)) return false;
-    unprotectFile(source);
-    QDir().mkpath(QFileInfo(originalPath).absolutePath());
-    if (!QFile::rename(source, originalPath)) return false;
+
+    if (!doc.isObject())
+        return false;
+
+    const QJsonObject obj = doc.object();
+    const QString originalPath = obj.value("originalPath").toString();
+    const QString fileName = obj.value("fileName").toString();
+
+    if (originalPath.isEmpty() || !QDir::isAbsolutePath(originalPath) || fileName.isEmpty()) {
+        emit statusChanged(QStringLiteral("Restore failed: invalid quarantine metadata."));
+        return false;
+    }
+
+    if (QFileInfo::exists(originalPath)) {
+        emit statusChanged(
+            QStringLiteral("Restore failed: a file already exists at %1").arg(originalPath));
+        return false;
+    }
+
+    QString payloadPath = dir + "/payload.bin";
+    if (!QFileInfo::exists(payloadPath)
+        && !fileName.contains(QLatin1Char('/'))
+        && !fileName.contains(QLatin1Char('\\'))) {
+        payloadPath = dir + "/" + fileName;
+    }
+
+    QByteArray plain;
+    if (!decryptFileToBytes(payloadPath, plain)) {
+        emit statusChanged(QStringLiteral("Restore failed: could not decrypt quarantine data."));
+        return false;
+    }
+
+    const QString expectedSha = obj.value("sha256").toString().toLower();
+    if (!expectedSha.isEmpty()) {
+        const QByteArray actualSha =
+            QCryptographicHash::hash(plain, QCryptographicHash::Sha256).toHex();
+        if (QString::fromLatin1(actualSha) != expectedSha) {
+            emit statusChanged(QStringLiteral("Restore failed: integrity check failed (SHA-256 mismatch)."));
+            return false;
+        }
+    }
+
+    if (!QDir().mkpath(QFileInfo(originalPath).absolutePath())) {
+        emit statusChanged(QStringLiteral("Restore failed: cannot create target folder."));
+        return false;
+    }
+
+    QSaveFile out(originalPath);
+    if (!out.open(QIODevice::WriteOnly)
+        || out.write(plain) != plain.size()
+        || !out.commit()) {
+        emit statusChanged(QStringLiteral("Restore failed: could not write the restored file."));
+        return false;
+    }
+
     QDir(dir).removeRecursively();
+    locker.unlock();
+
+    emit quarantineChanged();
+    emit statusChanged(QStringLiteral("Restored %1").arg(originalPath));
     return true;
 }
 
-bool AntivirusController::deleteQuarantined(const QString& id) {
-    const QString dir = quarantineRoot() + "/" + id;
-    if (!QDir(dir).exists()) return false;
-    return QDir(dir).removeRecursively();
+bool AntivirusController::deleteQuarantined(const QString& id)
+{
+    if (!isValidQuarantineId(id))
+        return false;
+
+    bool removed = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_quarantineMutex);
+        const QString dir = quarantineRoot() + "/" + id;
+        if (QDir(dir).exists())
+            removed = QDir(dir).removeRecursively();
+    }
+
+    if (removed)
+        emit quarantineChanged();
+
+    return removed;
 }
 
-QStringList AntivirusController::quarantinedFiles() const {
-    QStringList result;
-    QDir root(quarantineRoot());
-    if (!root.exists()) return result;
-    for (const QString& id : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        QFile mf(root.filePath(id) + "/manifest.json");
-        if (!mf.open(QIODevice::ReadOnly)) continue;
-        const QJsonDocument doc = QJsonDocument::fromJson(mf.readAll());
-        mf.close();
-        const QJsonObject o = doc.object();
-        result.append(QString("%1|%2|%3").arg(id, o.value("fileName").toString(), o.value("originalPath").toString()));
+QStringList AntivirusController::quarantinedFiles() const
+{
+    struct Item { QString id; QString fileName; QString originalPath; QString date; };
+    std::vector<Item> items;
+
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_quarantineMutex);
+        QDir root(quarantineRoot());
+        if (!root.exists())
+            return {};
+
+        for (const QString& id : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            if (!isValidQuarantineId(id))
+                continue;
+
+            QFile mf(root.filePath(id) + "/manifest.json");
+            if (!mf.open(QIODevice::ReadOnly))
+                continue;
+
+            const QJsonDocument doc = QJsonDocument::fromJson(mf.readAll());
+            mf.close();
+            const QJsonObject o = doc.object();
+            items.push_back(Item{
+                id,
+                o.value("fileName").toString(),
+                o.value("originalPath").toString(),
+                o.value("quarantinedAt").toString()
+            });
+        }
     }
+
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+        return a.date > b.date; // newest first
+    });
+
+    QStringList result;
+    result.reserve(static_cast<qsizetype>(items.size()));
+    for (const Item& item : items)
+        result.append(QString("%1|%2|%3").arg(item.id, item.fileName, item.originalPath));
     return result;
 }
 
-void AntivirusController::setScheduledScanEnabled(bool enabled) {
-    m_scheduledScanEnabled = enabled;
+bool AntivirusController::whitelistAndRestoreQuarantined(const QString& id)
+{
+    if (!isValidQuarantineId(id))
+        return false;
+
+    QString sha256;
+    QString originalPath;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_quarantineMutex);
+        QFile mf(quarantineRoot() + "/" + id + "/manifest.json");
+        if (!mf.open(QIODevice::ReadOnly))
+            return false;
+        const QJsonObject o = QJsonDocument::fromJson(mf.readAll()).object();
+        sha256 = o.value("sha256").toString().toLower();
+        originalPath = o.value("originalPath").toString();
+    }
+
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        if (isValidSha256Hex(sha256)
+            && !m_whitelistHashes.contains(sha256, Qt::CaseInsensitive))
+            m_whitelistHashes.append(sha256);
+
+        const QString cleanOriginal = normalizeLocalPath(originalPath);
+        if (!cleanOriginal.isEmpty()
+            && !m_whitelistPaths.contains(cleanOriginal, Qt::CaseInsensitive))
+            m_whitelistPaths.append(cleanOriginal);
+    }
+
+    saveSettings();
+    emit whitelistHashesChanged();
+    emit whitelistPathsChanged();
+
+    return restoreQuarantined(id);
+}
+
+void AntivirusController::setScheduledScanEnabled(bool enabled)
+{
+    if (m_scheduledScanEnabled != enabled) {
+        m_scheduledScanEnabled = enabled;
+        emit scheduledScanEnabledChanged();
+    }
     if (enabled) {
+        m_scheduledScanTimer.setInterval(m_scheduledScanIntervalMinutes * 60 * 1000);
         if (!m_scheduledScanTimer.isActive())
-            m_scheduledScanTimer.start(m_scheduledScanIntervalMinutes * 60 * 1000);
+            m_scheduledScanTimer.start();
     } else {
         m_scheduledScanTimer.stop();
     }
     saveSettings();
-    emit scheduledScanEnabledChanged();
 }
 
-void AntivirusController::setScheduledScanIntervalMinutes(int minutes) {
+void AntivirusController::setScheduledScanIntervalMinutes(int minutes)
+{
     if (minutes < 5) minutes = 5;
-    m_scheduledScanIntervalMinutes = minutes;
-    if (m_scheduledScanTimer.isActive())
-        m_scheduledScanTimer.setInterval(minutes * 60 * 1000);
+    if (m_scheduledScanIntervalMinutes != minutes) {
+        m_scheduledScanIntervalMinutes = minutes;
+        emit scheduledScanIntervalMinutesChanged();
+    }
+    m_scheduledScanTimer.setInterval(minutes * 60 * 1000);
     saveSettings();
-    emit scheduledScanIntervalMinutesChanged();
 }
 
 bool AntivirusController::scheduledScanEnabled() const { return m_scheduledScanEnabled; }
@@ -861,6 +1361,7 @@ QStringList AntivirusController::recentScanHistory() const {
 }
 
 void AntivirusController::appendScanHistory(int scanned, int detected, int suspicious, int errors, int skipped, qint64 elapsedMs) {
+    QDir().mkpath(dataDir());
     QFile file(dataDir() + "/scan_history.json");
     QJsonArray array;
     if (file.open(QIODevice::ReadOnly)) { array = QJsonDocument::fromJson(file.readAll()).array(); file.close(); }
@@ -871,13 +1372,15 @@ void AntivirusController::appendScanHistory(int scanned, int detected, int suspi
     entry["skipped"] = skipped; entry["elapsedMs"] = elapsedMs;
     array.append(entry);
     while (array.size() > 50) array.removeFirst();
-    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        file.write(QJsonDocument(array).toJson(QJsonDocument::Indented));
-        file.close();
+    QSaveFile out(dataDir() + "/scan_history.json");
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(QJsonDocument(array).toJson(QJsonDocument::Indented));
+        out.commit();
     }
 }
 
-void AntivirusController::loadSettings() {
+void AntivirusController::loadSettings()
+{
     QSettings settings("BladeAntivirus", "BladeAntivirus");
     m_exclusions = settings.value("exclusions").toStringList();
 
@@ -885,78 +1388,371 @@ void AntivirusController::loadSettings() {
     m_whitelistHashes = settings.value("whitelistHashes").toStringList();
 
     m_scheduledScanEnabled = settings.value("scheduledScanEnabled", false).toBool();
-    m_scheduledScanIntervalMinutes = settings.value("scheduledScanIntervalMinutes", 60).toInt();
-    if (m_scheduledScanEnabled) {
-        m_scheduledScanTimer.setInterval(m_scheduledScanIntervalMinutes * 60 * 1000);
-        m_scheduledScanTimer.setTimerType(Qt::VeryCoarseTimer);
+    m_scheduledScanIntervalMinutes =
+        std::max(5, settings.value("scheduledScanIntervalMinutes", 60).toInt());
+
+    m_realtimeProtectionDesired =
+        settings.value("realtimeProtectionEnabled", true).toBool();
+    m_canaryDesired =
+        settings.value("canaryProtectionEnabled", false).toBool();
+    m_autoQuarantineEnabled.store(
+        settings.value("autoQuarantineEnabled", true).toBool());
+    m_autoQuarantineSuspicious.store(
+        settings.value("autoQuarantineSuspicious", false).toBool());
+    m_automaticUpdatesEnabled =
+        settings.value("automaticUpdatesEnabled", true).toBool();
+
+    m_scheduledScanTimer.setInterval(m_scheduledScanIntervalMinutes * 60 * 1000);
+    m_scheduledScanTimer.setTimerType(Qt::VeryCoarseTimer);
+    if (m_scheduledScanEnabled)
         m_scheduledScanTimer.start();
-    }
 }
 
-void AntivirusController::saveSettings() {
+void AntivirusController::saveSettings()
+{
+    QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
     QSettings settings("BladeAntivirus", "BladeAntivirus");
     settings.setValue("exclusions", m_exclusions);
     settings.setValue("whitelistPaths", m_whitelistPaths);
     settings.setValue("whitelistHashes", m_whitelistHashes);
     settings.setValue("scheduledScanEnabled", m_scheduledScanEnabled);
     settings.setValue("scheduledScanIntervalMinutes", m_scheduledScanIntervalMinutes);
+    settings.setValue("realtimeProtectionEnabled", m_realtimeProtectionDesired);
+    settings.setValue("canaryProtectionEnabled", m_canaryDesired);
+    settings.setValue("autoQuarantineEnabled", m_autoQuarantineEnabled.load());
+    settings.setValue("autoQuarantineSuspicious", m_autoQuarantineSuspicious.load());
+    settings.setValue("automaticUpdatesEnabled", m_automaticUpdatesEnabled);
 }
 
-void AntivirusController::setRealtimeProtectionEnabled(bool enabled) {
-    if (enabled) {
-        const QString db = findDatabase();
-        const QString cache = dataDir() + "/scan_cache.bin";
-        QStringList dirs;
-        dirs << QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
-        m_realtimeProtection.start(dirs, db, cache);
-    } else {
+bool AntivirusController::realtimeProtectionEnabled() const
+{
+    // Reflect actual runtime state (a failed start must not look "on").
+    return m_realtimeProtection.active();
+}
+
+bool AntivirusController::canaryProtectionEnabled() const
+{
+    return m_canary ? m_canary->active() : false;
+}
+
+bool AntivirusController::autoQuarantineEnabled() const
+{
+    return m_autoQuarantineEnabled.load();
+}
+
+bool AntivirusController::autoQuarantineSuspicious() const
+{
+    return m_autoQuarantineSuspicious.load();
+}
+
+bool AntivirusController::automaticUpdatesEnabled() const
+{
+    return m_automaticUpdatesEnabled;
+}
+
+bool AntivirusController::startWithWindows() const
+{
+    const QSettings registry(autostartRegistryPath(), QSettings::NativeFormat);
+    return registry.contains(autostartValueName());
+}
+
+void AntivirusController::attachCanaryProtection(CanaryProtection* canary)
+{
+    if (m_canary == canary)
+        return;
+
+    m_canary = canary;
+
+    if (m_canary) {
+        connect(m_canary, &CanaryProtection::activeChanged,
+                this, &AntivirusController::canaryProtectionEnabledChanged);
+        if (m_canaryDesired && !m_canary->active())
+            m_canary->start();
+    }
+
+    emit canaryProtectionEnabledChanged();
+}
+
+void AntivirusController::applyRealtimeProtection()
+{
+    if (!m_realtimeProtectionDesired) {
         m_realtimeProtection.stop();
+        return;
+    }
+
+    const QString db = findDatabase();
+    if (db.isEmpty()) {
+        m_realtimeProtection.stop();
+        emit statusChanged(
+            QStringLiteral("Real-Time Protection: hash database is missing. Run \"Check for updates\"."));
+        return;
+    }
+
+    QStringList dirs;
+    const QString home = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    if (!home.isEmpty())
+        dirs << home;
+
+    QStringList extra;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        extra = m_exclusions;
+    }
+    // Never watch our own database, quarantine or install folders.
+    extra << dataDir() << quarantineRoot();
+
+    m_realtimeProtection.start(
+        dirs, db, dataDir() + "/scan_cache.bin", extra);
+}
+
+void AntivirusController::setRealtimeProtectionEnabled(bool enabled)
+{
+    if (m_realtimeProtectionDesired != enabled) {
+        m_realtimeProtectionDesired = enabled;
+        saveSettings();
+    }
+
+    applyRealtimeProtection();
+    emit realtimeProtectionEnabledChanged();
+}
+
+void AntivirusController::setCanaryProtectionEnabled(bool enabled)
+{
+    if (m_canaryDesired != enabled) {
+        m_canaryDesired = enabled;
+        saveSettings();
+    }
+
+    if (m_canary) {
+        if (enabled)
+            m_canary->start();
+        else
+            m_canary->stop();
+    }
+
+    emit canaryProtectionEnabledChanged();
+}
+
+void AntivirusController::setAutoQuarantineEnabled(bool enabled)
+{
+    if (m_autoQuarantineEnabled.load() != enabled) {
+        m_autoQuarantineEnabled.store(enabled);
+        saveSettings();
+        emit autoQuarantineEnabledChanged();
     }
 }
 
-QStringList AntivirusController::whitelistPaths() const { return m_whitelistPaths; }
-QStringList AntivirusController::whitelistHashes() const { return m_whitelistHashes; }
+void AntivirusController::setAutoQuarantineSuspicious(bool enabled)
+{
+    if (m_autoQuarantineSuspicious.load() != enabled) {
+        m_autoQuarantineSuspicious.store(enabled);
+        saveSettings();
+        emit autoQuarantineSuspiciousChanged();
+    }
+}
 
-void AntivirusController::addToWhitelist(const QString& path) {
-    const QString canonical = QFileInfo(path).canonicalFilePath();
-    if (canonical.isEmpty() || m_whitelistPaths.contains(canonical, Qt::CaseInsensitive)) return;
-    m_whitelistPaths.append(canonical);
+void AntivirusController::setAutomaticUpdatesEnabled(bool enabled)
+{
+    if (m_automaticUpdatesEnabled == enabled)
+        return;
+
+    m_automaticUpdatesEnabled = enabled;
+    saveSettings();
+
+    if (enabled)
+        m_updateTimer.start();
+    else
+        m_updateTimer.stop();
+
+    emit automaticUpdatesEnabledChanged();
+}
+
+void AntivirusController::setStartWithWindows(bool enabled)
+{
+    QSettings registry(autostartRegistryPath(), QSettings::NativeFormat);
+
+    if (enabled) {
+        registry.setValue(
+            autostartValueName(),
+            QStringLiteral("\"%1\" --background").arg(
+                QDir::toNativeSeparators(
+                    QCoreApplication::applicationFilePath())));
+    } else {
+        registry.remove(autostartValueName());
+    }
+
+    registry.sync();
+    emit startWithWindowsChanged();
+}
+
+QString AntivirusController::handleAutoQuarantine(
+    const QString& path,
+    const QString& verdict,
+    const QString& sha256,
+    const QString& details)
+{
+    const bool isMalicious = (verdict == QLatin1String("MALICIOUS"));
+    const bool isSuspicious = (verdict == QLatin1String("SUSPICIOUS"));
+
+    if (!isMalicious && !isSuspicious)
+        return details;
+
+    if (isMalicious && !m_autoQuarantineEnabled.load())
+        return details;
+
+    if (isSuspicious && !m_autoQuarantineSuspicious.load())
+        return details;
+
+    const QString cleanPath = cleanComparablePath(path);
+    if (cleanPath.isEmpty() || !QFileInfo::exists(cleanPath))
+        return details;
+
+    if (isExcluded(cleanPath) || isWhitelisted(cleanPath, sha256))
+        return details;
+
+    // Never auto-quarantine our own executable, bundled data, database or
+    // quarantine store.
+    const QString appDir = cleanComparablePath(QCoreApplication::applicationDirPath());
+    const QString ownData = cleanComparablePath(dataDir());
+    const QString qRoot = cleanComparablePath(quarantineRoot());
+
+    if (matchesPathRule(cleanPath, appDir)
+        || matchesPathRule(cleanPath, ownData)
+        || matchesPathRule(cleanPath, qRoot))
+        return details;
+
+    const QString baseDetails = details.trimmed().isEmpty()
+        ? (isMalicious
+            ? QStringLiteral("Malicious file detected")
+            : QStringLiteral("Suspicious file detected"))
+        : details;
+
+    if (quarantineFile(cleanPath)) {
+        emit statusChanged(
+            QStringLiteral("Auto-quarantined: %1").arg(QFileInfo(cleanPath).fileName()));
+        return baseDetails + QStringLiteral(" | Quarantined automatically");
+    }
+
+    emit statusChanged(
+        QStringLiteral("Auto-quarantine failed (file left in place): %1").arg(cleanPath));
+    return baseDetails + QStringLiteral(" | Auto-quarantine failed (file left in place)");
+}
+
+QStringList AntivirusController::whitelistPaths() const
+{
+    QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+    return m_whitelistPaths;
+}
+
+QStringList AntivirusController::whitelistHashes() const
+{
+    QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+    return m_whitelistHashes;
+}
+
+void AntivirusController::addToWhitelist(const QString& path)
+{
+    const QString canonical = normalizeLocalPath(path);
+    if (canonical.isEmpty() || canonical == QLatin1String("."))
+        return;
+
+    bool changed = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        if (!m_whitelistPaths.contains(canonical, Qt::CaseInsensitive)) {
+            m_whitelistPaths.append(canonical);
+            changed = true;
+        }
+    }
+
+    if (!changed)
+        return;
+
     saveSettings();
     emit whitelistPathsChanged();
 }
 
-void AntivirusController::removeFromWhitelist(const QString& path) {
-    m_whitelistPaths.removeAll(path);
+void AntivirusController::removeFromWhitelist(const QString& path)
+{
+    bool changed = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        changed = removeMatching(m_whitelistPaths, path) > 0;
+    }
+
+    if (!changed)
+        return;
+
     saveSettings();
     emit whitelistPathsChanged();
 }
 
-void AntivirusController::clearWhitelist() {
-    m_whitelistPaths.clear();
-    m_whitelistHashes.clear();
+void AntivirusController::clearWhitelist()
+{
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        m_whitelistPaths.clear();
+        m_whitelistHashes.clear();
+    }
     saveSettings();
     emit whitelistPathsChanged();
     emit whitelistHashesChanged();
 }
 
-void AntivirusController::addHashToWhitelist(const QString& hash) {
-    if (hash.isEmpty() || m_whitelistHashes.contains(hash, Qt::CaseInsensitive)) return;
-    m_whitelistHashes.append(hash.toLower());
+void AntivirusController::addHashToWhitelist(const QString& hash)
+{
+    const QString clean = hash.trimmed().toLower();
+    if (!isValidSha256Hex(clean))
+        return;
+
+    bool changed = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        if (!m_whitelistHashes.contains(clean, Qt::CaseInsensitive)) {
+            m_whitelistHashes.append(clean);
+            changed = true;
+        }
+    }
+
+    if (!changed)
+        return;
+
     saveSettings();
     emit whitelistHashesChanged();
 }
 
-void AntivirusController::removeHashFromWhitelist(const QString& hash) {
-    m_whitelistHashes.removeAll(hash);
+void AntivirusController::removeHashFromWhitelist(const QString& hash)
+{
+    const QString clean = hash.trimmed().toLower();
+    bool changed = false;
+    {
+        QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+        changed = removeMatching(m_whitelistHashes, clean) > 0;
+    }
+
+    if (!changed)
+        return;
+
     saveSettings();
     emit whitelistHashesChanged();
 }
 
-bool AntivirusController::isWhitelisted(const QString& path, const QString& sha256) const {
-    for (const QString& w : m_whitelistPaths)
-        if (path.startsWith(w, Qt::CaseInsensitive)) return true;
-    for (const QString& h : m_whitelistHashes)
-        if (sha256.compare(h, Qt::CaseInsensitive) == 0) return true;
+bool AntivirusController::isWhitelisted(const QString& path, const QString& sha256) const
+{
+    const QString candidate = cleanComparablePath(path);
+    QMutexLocker<QRecursiveMutex> locker(&m_listsMutex);
+
+    for (const QString& w : m_whitelistPaths) {
+        if (matchesPathRule(candidate, cleanComparablePath(w)))
+            return true;
+    }
+
+    if (!sha256.isEmpty()) {
+        for (const QString& h : m_whitelistHashes) {
+            if (sha256.compare(h, Qt::CaseInsensitive) == 0)
+                return true;
+        }
+    }
+
     return false;
 }
-

@@ -40,6 +40,7 @@ public:
 
 signals:
     void statusChanged(const QString& status);
+    void errorOccurred(const QString& message);
 
     void fileScanned(
         const QString& path,

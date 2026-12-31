@@ -4,11 +4,16 @@
 #include <QString>
 
 #include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 // Self-protection: prevents other processes from terminating, injecting into,
-// or deleting the BladeAntivirus process. Uses DACL on the process handle and
-// a watchdog thread that re-applies protection if it is stripped.
+// or modifying the running BladeAntivirus executable. Uses DACLs on the
+// process and executable file while active and restores the original DACLs
+// on stop() / shutdown.
 class SelfProtection final : public QObject
 {
     Q_OBJECT
@@ -35,7 +40,19 @@ private:
     void worker();
     void hardenProcess();
     void hardenFile();
+    void saveOriginalDacls();
+    void restoreOriginalDacls();
 
     std::atomic_bool m_active{ false };
     std::thread m_worker;
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+
+    std::vector<std::uint8_t> m_savedFileSd;
+    bool m_savedFileDaclProtected = false;
+    bool m_hasSavedFileSd = false;
+
+    std::vector<std::uint8_t> m_savedProcessSd;
+    bool m_savedProcessDaclProtected = false;
+    bool m_hasSavedProcessSd = false;
 };

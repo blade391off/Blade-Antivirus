@@ -66,6 +66,30 @@ ApplicationWindow {
         }
     }
 
+    FolderDialog {
+        id: exclusionFolderDialog
+        title: "Select a folder to exclude from scans"
+        onAccepted: antivirusController.addExclusion(selectedFolder.toString())
+    }
+
+    FileDialog {
+        id: exclusionFileDialog
+        title: "Select a file to exclude from scans"
+        onAccepted: antivirusController.addExclusion(selectedFile.toString())
+    }
+
+    FolderDialog {
+        id: whitelistFolderDialog
+        title: "Select a trusted folder for the whitelist"
+        onAccepted: antivirusController.addToWhitelist(selectedFolder.toString())
+    }
+
+    FileDialog {
+        id: whitelistFileDialog
+        title: "Select a trusted file for the whitelist"
+        onAccepted: antivirusController.addToWhitelist(selectedFile.toString())
+    }
+
     Connections {
         target: antivirusController
 
@@ -116,12 +140,32 @@ ApplicationWindow {
                 + " | Threats: " + detected
                 + " | Unreadable: " + errors
         }
+
+        function onQuarantineChanged() {
+            root.refreshQuarantine()
+        }
+
+        function onAutoQuarantineEnabledChanged() {
+            root.refreshQuarantine()
+        }
     }
+
+    onActivePageChanged: {
+        if (activePage === "Quarantine")
+            refreshQuarantine()
+    }
+
+    Component.onCompleted: refreshQuarantine()
 
     property string activePage: "Home"
     property string statusMessage: "Protection ready"
-    property bool realTimeProtection: realtimeProtection ? realtimeProtection.active : false
-    property bool automaticUpdates: true
+    readonly property bool realTimeProtection: antivirusController.realtimeProtectionEnabled
+    readonly property bool automaticUpdates: antivirusController.automaticUpdatesEnabled
+    property var quarantineItems: []
+
+    function refreshQuarantine() {
+        quarantineItems = antivirusController.quarantinedFiles()
+    }
 
     // Scan window state
     property string scanKind: ""
@@ -1013,28 +1057,38 @@ ApplicationWindow {
                             }
 
                             Repeater {
-                                    model: [
+                                model: [
                                     { name: "Real-time protection",
-                                      desc: "Main toggle for protection state.",
+                                      desc: "Monitor user folders and detect new or modified threats. State is remembered across restarts.",
                                       key: "realtime" },
                                     { name: "Ransomware canary",
-                                      desc: "Drop hidden decoy files and alert on tampering.",
+                                      desc: "Drop hidden decoy files and alert on tampering. Opt-in; state is remembered.",
                                       key: "canary" },
+                                    { name: "Auto-quarantine malware",
+                                      desc: "Automatically move MALICIOUS detections into encrypted quarantine (whitelist and exclusions respected).",
+                                      key: "autoquarantine" },
+                                    { name: "Auto-quarantine suspicious files",
+                                      desc: "Also quarantine SUSPICIOUS detections automatically (off by default to reduce false positives).",
+                                      key: "autoquarantine-suspicious" },
                                     { name: "Automatic updates",
-                                      desc: "Allow automatic database updates.",
-                                      key: "updates" }
+                                      desc: "Check hourly for signed hash database updates and verify their RSA signature.",
+                                      key: "updates" },
+                                    { name: "Start with Windows",
+                                      desc: "Launch BladeAntivirus in the background at sign-in (HKCU Run key).",
+                                      key: "autostart" }
                                 ]
 
                                 delegate: Rectangle {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: 28
                                     Layout.rightMargin: 28
-                                    Layout.preferredHeight: 91
+                                    implicitHeight: Math.max(91, featureRow.implicitHeight + 36)
                                     radius: 12
                                     color: root.panel
                                     border.color: root.borderColor
 
                                     RowLayout {
+                                        id: featureRow
                                         anchors.fill: parent
                                         anchors.margins: 18
                                         spacing: 13
@@ -1049,6 +1103,7 @@ ApplicationWindow {
                                                 font.pixelSize: 13
                                                 font.bold: true
                                                 wrapMode: Text.WordWrap
+                                                Layout.fillWidth: true
                                             }
 
                                             Text {
@@ -1056,23 +1111,43 @@ ApplicationWindow {
                                                 color: root.muted
                                                 font.pixelSize: 11
                                                 wrapMode: Text.WordWrap
+                                                Layout.fillWidth: true
                                             }
                                         }
 
                                         Switch {
-                                            checked: modelData.key === "realtime"
-                                                     ? root.realTimeProtection
-                                                     : root.automaticUpdates
-
+                                            id: featureSwitch
                                             onToggled: {
                                                 if (modelData.key === "realtime")
                                                     antivirusController.setRealtimeProtectionEnabled(checked)
-                                                else if (modelData.key === "canary") {
-                                                    if (checked) canaryProtection.start()
-                                                    else canaryProtection.stop()
+                                                else if (modelData.key === "canary")
+                                                    antivirusController.setCanaryProtectionEnabled(checked)
+                                                else if (modelData.key === "autoquarantine")
+                                                    antivirusController.setAutoQuarantineEnabled(checked)
+                                                else if (modelData.key === "autoquarantine-suspicious")
+                                                    antivirusController.setAutoQuarantineSuspicious(checked)
+                                                else if (modelData.key === "updates")
+                                                    antivirusController.setAutomaticUpdatesEnabled(checked)
+                                                else if (modelData.key === "autostart")
+                                                    antivirusController.setStartWithWindows(checked)
+                                            }
+
+                                            Binding on checked {
+                                                value: {
+                                                    if (modelData.key === "realtime")
+                                                        return antivirusController.realtimeProtectionEnabled
+                                                    if (modelData.key === "canary")
+                                                        return antivirusController.canaryProtectionEnabled
+                                                    if (modelData.key === "autoquarantine")
+                                                        return antivirusController.autoQuarantineEnabled
+                                                    if (modelData.key === "autoquarantine-suspicious")
+                                                        return antivirusController.autoQuarantineSuspicious
+                                                    if (modelData.key === "updates")
+                                                        return antivirusController.automaticUpdatesEnabled
+                                                    if (modelData.key === "autostart")
+                                                        return antivirusController.startWithWindows
+                                                    return false
                                                 }
-                                                else
-                                                    root.automaticUpdates = checked
                                             }
                                         }
                                     }
@@ -1083,16 +1158,39 @@ ApplicationWindow {
 
                     // QUARANTINE
                     ColumnLayout {
-                        spacing: 18
+                        spacing: 14
 
                         Item { Layout.preferredHeight: 5 }
 
-                        Text {
+                        RowLayout {
+                            Layout.fillWidth: true
                             Layout.leftMargin: 28
-                            text: "Quarantine"
-                            color: "#EFF3F8"
-                            font.pixelSize: 21
-                            font.bold: true
+                            Layout.rightMargin: 28
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Text {
+                                    text: "Quarantine"
+                                    color: "#EFF3F8"
+                                    font.pixelSize: 21
+                                    font.bold: true
+                                }
+
+                                Text {
+                                    text: root.quarantineItems.length > 0
+                                          ? root.quarantineItems.length + " item(s) stored encrypted with DPAPI"
+                                          : "Files moved here are encrypted and cannot execute."
+                                    color: root.muted
+                                    font.pixelSize: 11
+                                }
+                            }
+
+                            BladeButton {
+                                text: "Refresh"
+                                onClicked: root.refreshQuarantine()
+                            }
                         }
 
                         Rectangle {
@@ -1100,14 +1198,115 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             Layout.leftMargin: 28
                             Layout.rightMargin: 28
-                            Layout.bottomMargin: 28
+                            Layout.bottomMargin: 24
                             radius: 14
                             color: root.panel
                             border.color: root.borderColor
 
+                            ListView {
+                                id: quarantineList
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                clip: true
+                                spacing: 8
+                                visible: root.quarantineItems.length > 0
+                                model: root.quarantineItems
+                                ScrollBar.vertical: ScrollBar {}
+
+                                delegate: Rectangle {
+                                    width: quarantineList.width
+                                    height: 108
+                                    radius: 10
+                                    color: root.panelLight
+                                    border.color: root.borderColor
+
+                                    property string entryId: {
+                                        var s = modelData
+                                        var i = s.indexOf("|")
+                                        return i > 0 ? s.substring(0, i) : ""
+                                    }
+                                    property string entryName: {
+                                        var s = modelData
+                                        var i = s.indexOf("|")
+                                        var j = i >= 0 ? s.indexOf("|", i + 1) : -1
+                                        return i >= 0 && j > i ? s.substring(i + 1, j) : s
+                                    }
+                                    property string entryOriginalPath: {
+                                        var s = modelData
+                                        var j = s.indexOf("|")
+                                        if (j < 0) return ""
+                                        j = s.indexOf("|", j + 1)
+                                        return j >= 0 ? s.substring(j + 1) : ""
+                                    }
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 12
+                                        spacing: 6
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: entryName
+                                                color: "#F0F4FA"
+                                                font.pixelSize: 13
+                                                font.bold: true
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+
+                                            BladeButton {
+                                                text: "Restore"
+                                                onClicked: {
+                                                    if (!antivirusController.restoreQuarantined(entryId))
+                                                        root.statusMessage = "Restore failed: see status or target path already exists."
+                                                    root.refreshQuarantine()
+                                                }
+                                            }
+
+                                            BladeButton {
+                                                text: "Whitelist & Restore"
+                                                onClicked: {
+                                                    antivirusController.whitelistAndRestoreQuarantined(entryId)
+                                                    root.refreshQuarantine()
+                                                }
+                                            }
+
+                                            BladeButton {
+                                                text: "Delete"
+                                                destructive: true
+                                                onClicked: {
+                                                    antivirusController.deleteQuarantined(entryId)
+                                                    root.refreshQuarantine()
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: entryOriginalPath
+                                            color: root.muted
+                                            font.pixelSize: 11
+                                            elide: Text.ElideMiddle
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "ID: " + entryId
+                                            color: "#5D6878"
+                                            font.pixelSize: 9
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
+
                             Column {
+                                visible: root.quarantineItems.length === 0
                                 anchors.centerIn: parent
-                                width: Math.min(parent.width - 40, 370)
+                                width: Math.min(parent.width - 40, 420)
                                 spacing: 12
 
                                 Rectangle {
@@ -1136,7 +1335,7 @@ ApplicationWindow {
 
                                 Text {
                                     width: parent.width
-                                    text: "Detected items will appear here after connecting scan result processing."
+                                    text: "Files quarantined automatically (when enabled) or manually will appear here."
                                     color: root.muted
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -1333,6 +1532,327 @@ ApplicationWindow {
                                 }
                             }
 
+                            // EXCLUSIONS
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 28
+                                Layout.rightMargin: 28
+                                implicitHeight: exclusionBoxColumn.implicitHeight + 32
+                                radius: 12
+                                color: root.panel
+                                border.color: root.borderColor
+
+                                ColumnLayout {
+                                    id: exclusionBoxColumn
+                                    anchors.fill: parent
+                                    anchors.margins: 16
+                                    spacing: 10
+
+                                    Text {
+                                        text: "Scan exclusions"
+                                        color: "#E8EDF5"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Files and folders skipped by both manual scans and real-time protection."
+                                        color: root.muted
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        TextField {
+                                            id: exclusionPathInput
+                                            Layout.fillWidth: true
+                                            placeholderText: "File or folder path..."
+                                            color: "#E8EDF5"
+                                            placeholderTextColor: "#657184"
+                                            font.pixelSize: 11
+                                            background: Rectangle {
+                                                radius: 6
+                                                color: "#0B0E14"
+                                                border.color: root.borderColor
+                                            }
+                                            onAccepted: {
+                                                antivirusController.addExclusion(text)
+                                                text = ""
+                                            }
+                                        }
+
+                                        BladeButton {
+                                            text: "Add"
+                                            onClicked: {
+                                                antivirusController.addExclusion(exclusionPathInput.text)
+                                                exclusionPathInput.text = ""
+                                            }
+                                        }
+
+                                        BladeButton {
+                                            text: "Folder..."
+                                            onClicked: exclusionFolderDialog.open()
+                                        }
+
+                                        BladeButton {
+                                            text: "File..."
+                                            onClicked: exclusionFileDialog.open()
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: antivirusController.exclusions
+                                        delegate: Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: 34
+                                            radius: 6
+                                            color: root.panelLight
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 6
+                                                spacing: 8
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData
+                                                    color: "#DCE4F0"
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideMiddle
+                                                }
+
+                                                BladeButton {
+                                                    text: "Remove"
+                                                    implicitHeight: 26
+                                                    destructive: true
+                                                    onClicked: antivirusController.removeExclusion(modelData)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: antivirusController.exclusions.length === 0
+                                        text: "No exclusions configured."
+                                        color: root.muted
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+
+                            // WHITELIST PATHS
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 28
+                                Layout.rightMargin: 28
+                                implicitHeight: whitelistPathColumn.implicitHeight + 32
+                                radius: 12
+                                color: root.panel
+                                border.color: root.borderColor
+
+                                ColumnLayout {
+                                    id: whitelistPathColumn
+                                    anchors.fill: parent
+                                    anchors.margins: 16
+                                    spacing: 10
+
+                                    Text {
+                                        text: "Whitelist — trusted files & folders"
+                                        color: "#E8EDF5"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Whitelisted items are never reported or auto-quarantined."
+                                        color: root.muted
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        TextField {
+                                            id: whitelistPathInput
+                                            Layout.fillWidth: true
+                                            placeholderText: "Trusted file or folder path..."
+                                            color: "#E8EDF5"
+                                            placeholderTextColor: "#657184"
+                                            font.pixelSize: 11
+                                            background: Rectangle {
+                                                radius: 6
+                                                color: "#0B0E14"
+                                                border.color: root.borderColor
+                                            }
+                                            onAccepted: {
+                                                antivirusController.addToWhitelist(text)
+                                                text = ""
+                                            }
+                                        }
+
+                                        BladeButton {
+                                            text: "Add"
+                                            onClicked: {
+                                                antivirusController.addToWhitelist(whitelistPathInput.text)
+                                                whitelistPathInput.text = ""
+                                            }
+                                        }
+
+                                        BladeButton {
+                                            text: "Folder..."
+                                            onClicked: whitelistFolderDialog.open()
+                                        }
+
+                                        BladeButton {
+                                            text: "File..."
+                                            onClicked: whitelistFileDialog.open()
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: antivirusController.whitelistPaths
+                                        delegate: Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: 34
+                                            radius: 6
+                                            color: root.panelLight
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 6
+                                                spacing: 8
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData
+                                                    color: "#DCE4F0"
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideMiddle
+                                                }
+
+                                                BladeButton {
+                                                    text: "Remove"
+                                                    implicitHeight: 26
+                                                    destructive: true
+                                                    onClicked: antivirusController.removeFromWhitelist(modelData)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: antivirusController.whitelistPaths.length === 0
+                                        text: "Whitelist is empty."
+                                        color: root.muted
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+
+                            // WHITELIST HASHES
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 28
+                                Layout.rightMargin: 28
+                                implicitHeight: whitelistHashColumn.implicitHeight + 32
+                                radius: 12
+                                color: root.panel
+                                border.color: root.borderColor
+
+                                ColumnLayout {
+                                    id: whitelistHashColumn
+                                    anchors.fill: parent
+                                    anchors.margins: 16
+                                    spacing: 10
+
+                                    Text {
+                                        text: "Whitelist — trusted SHA-256 hashes"
+                                        color: "#E8EDF5"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        TextField {
+                                            id: whitelistHashInput
+                                            Layout.fillWidth: true
+                                            placeholderText: "64-character SHA-256 hex digest..."
+                                            color: "#E8EDF5"
+                                            placeholderTextColor: "#657184"
+                                            font.pixelSize: 11
+                                            background: Rectangle {
+                                                radius: 6
+                                                color: "#0B0E14"
+                                                border.color: root.borderColor
+                                            }
+                                            onAccepted: {
+                                                antivirusController.addHashToWhitelist(text)
+                                                text = ""
+                                            }
+                                        }
+
+                                        BladeButton {
+                                            text: "Add hash"
+                                            onClicked: {
+                                                antivirusController.addHashToWhitelist(whitelistHashInput.text)
+                                                whitelistHashInput.text = ""
+                                            }
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: antivirusController.whitelistHashes
+                                        delegate: Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: 34
+                                            radius: 6
+                                            color: root.panelLight
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 6
+                                                spacing: 8
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData
+                                                    color: "#DCE4F0"
+                                                    font.pixelSize: 10
+                                                    elide: Text.ElideMiddle
+                                                }
+
+                                                BladeButton {
+                                                    text: "Remove"
+                                                    implicitHeight: 26
+                                                    destructive: true
+                                                    onClicked: antivirusController.removeHashFromWhitelist(modelData)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: antivirusController.whitelistHashes.length === 0
+                                        text: "No whitelisted hashes."
+                                        color: root.muted
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 28
@@ -1356,7 +1876,7 @@ ApplicationWindow {
                                     }
 
                                     Text {
-                                        text: "Version 1.0.0 · Qt Quick"
+                                        text: "Version " + Qt.application.version + " · Qt Quick"
                                         color: root.muted
                                         font.pixelSize: 11
                                     }
@@ -1395,6 +1915,30 @@ ApplicationWindow {
     }
 
     ListModel { id: threatsModel }
+
+    component BladeButton: Button {
+        id: bladeButton
+        property bool destructive: false
+        implicitHeight: 34
+        implicitWidth: Math.max(84, labelText.implicitWidth + 22)
+
+        background: Rectangle {
+            radius: 8
+            color: bladeButton.destructive
+                   ? (bladeButton.down ? "#7A2F38" : "#4A232B")
+                   : (bladeButton.down ? "#24364D" : "#1C2D42")
+            border.color: bladeButton.destructive ? "#8E3B46" : "#344D6B"
+        }
+
+        contentItem: Text {
+            id: labelText
+            text: bladeButton.text
+            color: bladeButton.destructive ? "#FFD3D8" : "#DCE8FA"
+            font.pixelSize: 11
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
 
     component StatCard: Rectangle {
         id: card
@@ -1623,7 +2167,7 @@ ApplicationWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: (model.verdict === "MALICIOUS" ? "MALICIOUS · " : "SUSPICIOUS · ") + model.details
+                                text: (model.details && model.details.length > 0) ? model.details : model.verdict
                                 color: model.verdict === "MALICIOUS" ? "#E7A0A8" : "#E5C98A"
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap

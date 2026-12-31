@@ -491,22 +491,9 @@ namespace
 
     std::string YaraDetails(const ScanResult& result)
     {
-        std::string details = "YARA rule match";
-
-        if (!result.yaraMatches.empty())
-        {
-            details += ": ";
-
-            for (std::size_t i = 0; i < result.yaraMatches.size(); ++i)
-            {
-                if (i != 0)
-                    details += ", ";
-
-                details += result.yaraMatches[i];
-            }
-        }
-
-        return details;
+        // YARA-only match: report generically without exposing rule names,
+        // which may reveal detection heuristics to attackers or confuse users.
+        return "Suspicious behavior detected";
     }
 
     // A generic YARA rule can match vendor strings that legitimate signed
@@ -524,13 +511,16 @@ namespace
         result.details = YaraDetails(result);
 
         if (result.hashMatch)
+        {
+            result.details = "Known malware detected";
             return;
+        }
 
         if (IsTrustedSigned(filePath))
         {
             result.verdict = "SUSPICIOUS";
             result.details +=
-                " (digitally signed file, possible false positive)";
+                " (digitally signed file)";
         }
     }
 

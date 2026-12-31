@@ -203,9 +203,12 @@ void RealtimeQueue::worker(
 
     if (!scanner.initialize(databasePath, cachePath))
     {
-        emit statusChanged(
-            QStringLiteral("Real-Time Protection: scanner initialization failed")
-        );
+        const QString message = QStringLiteral(
+            "Real-Time Protection: scanner initialization failed (%1)")
+            .arg(QString::fromStdString(scanner.lastError()));
+
+        emit statusChanged(message);
+        emit errorOccurred(message);
 
         m_running = false;
         m_condition.notify_all();

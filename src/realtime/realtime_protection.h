@@ -28,7 +28,8 @@ public:
     Q_INVOKABLE bool start(
         const QStringList& directories,
         const QString& databasePath,
-        const QString& cachePath
+        const QString& cachePath,
+        const QStringList& extraExcludedDirectories = QStringList()
     );
 
     Q_INVOKABLE void stop();

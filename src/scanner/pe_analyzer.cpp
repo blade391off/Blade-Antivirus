@@ -688,6 +688,62 @@ namespace blade
                 add(10, "Several anti-debugging APIs");
         }
 
+        // ---- TLS callbacks --------------------------------------------------
+        // TLS callbacks run before the entry point and are used by malware
+        // to execute code early (anti-debug, unpacking).
+        {
+            const std::size_t tlsDir = opt + minOpt + 8u * 9;
+
+            if (tlsDir + 8 <= opt + optSize)
+            {
+                std::uint32_t tlsRva = 0;
+                std::uint32_t tlsSize = 0;
+
+                rd(data, size, tlsDir, tlsRva);
+                rd(data, size, tlsDir + 4, tlsSize);
+
+                if (tlsRva != 0 && tlsSize >= 24)
+                {
+                    // Manual RVA-to-offset conversion.
+                    std::size_t tlsOffset = 0;
+                    bool found = false;
+
+                    for (const PeSectionInfo& s : report.sections)
+                    {
+                        if (tlsRva >= s.virtualAddress
+                            && tlsRva < s.virtualAddress + s.virtualSize
+                            && s.rawSize > 0)
+                        {
+                            const std::size_t off =
+                                static_cast<std::size_t>(tlsRva - s.virtualAddress)
+                                + s.rawOffset;
+
+                            if (off + 24 <= size)
+                            {
+                                tlsOffset = off;
+                                found = true;
+                            }
+
+                            break;
+                        }
+                    }
+
+                    if (found)
+                    {
+                        std::uint32_t callbackRva = 0;
+
+                        // AddressOfCallBacks is at offset 12 in the TLS directory.
+                        rd(data, size, tlsOffset + 12, callbackRva);
+
+                        if (callbackRva != 0)
+                        {
+                            add(20, "TLS callbacks present (may execute before entry point)");
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- Overlay --------------------------------------------------------
 
         {
