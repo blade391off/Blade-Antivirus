@@ -34,6 +34,7 @@
         linear-gradient(180deg, #fbfcfe 0%, var(--bg) 100%);
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
     a { color: inherit; text-decoration: none; }
     img { display: block; }
@@ -47,9 +48,45 @@
     .nav-inner {
       min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 24px;
     }
-    .brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: -0.02em; }
-    .brand img { width: 30px; height: 30px; object-fit: contain; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: -0.02em; position: relative; }
+    .brand-mark { position: relative; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+    .brand-mark img { width: 30px; height: 30px; object-fit: contain; position: relative; z-index: 1; }
     .brand span { font-size: 16px; }
+    /* Festive hat on logo */
+    .santa-hat {
+      position: absolute;
+      left: -4px;
+      top: -10px;
+      width: 28px;
+      height: 20px;
+      transform: rotate(-18deg);
+      z-index: 2;
+      pointer-events: none;
+    }
+    .santa-hat::before {
+      content: "";
+      position: absolute;
+      left: 3px;
+      bottom: 2px;
+      width: 0;
+      height: 0;
+      border-left: 10px solid transparent;
+      border-right: 10px solid transparent;
+      border-bottom: 16px solid #de4545;
+      filter: drop-shadow(0 1px 0 rgba(0,0,0,0.08));
+    }
+    .santa-hat::after {
+      content: "";
+      position: absolute;
+      left: 1px;
+      bottom: 0;
+      width: 24px;
+      height: 6px;
+      background: #f5f7fb;
+      border-radius: 4px;
+      box-shadow: 15px -15px 0 -1px #f5f7fb;
+    }
+
     .nav-links { display: flex; align-items: center; gap: 22px; color: var(--muted); font-size: 14px; }
     .nav-links a:hover { color: var(--text); }
     .nav-cta {
@@ -57,7 +94,7 @@
       box-shadow: 0 6px 18px rgba(17,24,39,0.12);
     }
     .nav-cta:hover { transform: translateY(-1px); }
-    .hero { padding: 72px 0 32px; }
+    .hero { padding: 72px 0 32px; position: relative; }
     .hero-grid {
       display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 40px; align-items: end;
     }
@@ -77,11 +114,51 @@
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 10px;
       padding: 14px 22px; border-radius: 12px; font-size: 15px; font-weight: 600;
-      border: 1px solid var(--line-strong); background: rgba(255,255,255,0.7); transition: 160ms ease;
+      border: 1px solid var(--line-strong); background: rgba(255,255,255,0.72); transition: 160ms ease;
+      position: relative;
+      overflow: visible;
     }
     .btn:hover { transform: translateY(-1px); border-color: rgba(17,24,39,0.24); }
     .btn-primary { background: var(--text); color: #fff; border-color: var(--text); box-shadow: 0 10px 24px rgba(17,24,39,0.14); }
     .btn-primary:hover { background: #000; }
+    /* Snow on buttons */
+    .btn::before,
+    .btn::after {
+      content: "";
+      position: absolute;
+      top: -5px;
+      height: 10px;
+      pointer-events: none;
+      background-repeat: repeat-x;
+    }
+    .btn::before {
+      left: 10px;
+      right: 10px;
+      background-image:
+        radial-gradient(circle at 5px 7px, rgba(255,255,255,0.98) 4px, transparent 4.5px),
+        radial-gradient(circle at 18px 7px, rgba(255,255,255,0.95) 3px, transparent 3.5px),
+        radial-gradient(circle at 31px 7px, rgba(255,255,255,0.98) 3.5px, transparent 4px);
+      background-size: 36px 10px;
+      opacity: 0.95;
+      filter: drop-shadow(0 1px 0 rgba(160,175,195,0.35));
+    }
+    .btn::after {
+      left: 12px;
+      right: 12px;
+      top: -2px;
+      height: 5px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.55));
+      border-radius: 6px;
+      opacity: 0.75;
+    }
+    .btn-primary::before {
+      background-image:
+        radial-gradient(circle at 5px 7px, rgba(255,255,255,0.95) 4px, transparent 4.5px),
+        radial-gradient(circle at 18px 7px, rgba(255,255,255,0.9) 3px, transparent 3.5px),
+        radial-gradient(circle at 31px 7px, rgba(255,255,255,0.95) 3.5px, transparent 4px);
+      opacity: 0.9;
+    }
+
     .meta {
       display: flex; gap: 18px; flex-wrap: wrap; margin-top: 22px; color: var(--muted); font-size: 13px;
     }
@@ -113,7 +190,7 @@
     .state { font-size: 12px; font-weight: 700; color: #0f766e; white-space: nowrap; padding-top: 2px; }
     .state.neutral { color: #475569; }
 
-    section { padding: 34px 0; }
+    section { padding: 34px 0; position: relative; }
     .section-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
     .section-head h2 { margin: 0; font-size: 30px; line-height: 1.15; letter-spacing: -0.03em; }
     .section-head p { margin: 0; color: var(--muted); max-width: 620px; font-size: 15px; }
@@ -169,6 +246,16 @@
     .footer-right { display: flex; gap: 16px; flex-wrap: wrap; }
     .footer-right a:hover { color: var(--text); }
 
+    /* Falling snow */
+    #snow-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30;
+    }
+
     @media (max-width: 980px) {
       .hero-grid, .details-grid { grid-template-columns: 1fr; }
       .cards { grid-template-columns: 1fr; }
@@ -181,13 +268,20 @@
       .lead { font-size: 17px; }
       .section-head { flex-direction: column; align-items: flex-start; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      #snow-canvas { display: none; }
+    }
   </style>
 </head>
 <body>
+  <canvas id="snow-canvas" aria-hidden="true"></canvas>
   <header class="nav">
     <div class="wrap nav-inner">
       <a class="brand" href="#">
-        <img src="logo.png" alt="BladeAntivirus logo">
+        <span class="brand-mark">
+          <img src="logo.png" alt="BladeAntivirus logo">
+          <span class="santa-hat" aria-hidden="true"></span>
+        </span>
         <span>BladeAntivirus</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
@@ -385,5 +479,69 @@
       </div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce) return;
+      const canvas = document.getElementById('snow-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      let w = 0, h = 0, dpr = 1, flakes = [];
+      const flakeCount = Math.min(90, Math.max(40, Math.floor(window.innerWidth / 18)));
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = window.innerWidth;
+        h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function makeFlake(randomY) {
+        return {
+          x: Math.random() * w,
+          y: randomY ? Math.random() * h : -10 - Math.random() * 40,
+          r: 1.2 + Math.random() * 2.8,
+          v: 0.35 + Math.random() * 0.9,
+          drift: (Math.random() - 0.5) * 0.6,
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.35 + Math.random() * 0.45
+        };
+      }
+
+      function init() {
+        resize();
+        flakes = Array.from({ length: flakeCount }, () => makeFlake(true));
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, w, h);
+        for (const f of flakes) {
+          f.phase += 0.008;
+          f.x += f.drift + Math.sin(f.phase) * 0.25;
+          f.y += f.v;
+          if (f.y > h + 12) {
+            f.y = -10;
+            f.x = Math.random() * w;
+          }
+          if (f.x < -12) f.x = w + 12;
+          if (f.x > w + 12) f.x = -12;
+          ctx.beginPath();
+          ctx.fillStyle = 'rgba(255,255,255,' + f.alpha.toFixed(3) + ')';
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        requestAnimationFrame(draw);
+      }
+
+      window.addEventListener('resize', resize, { passive: true });
+      init();
+      requestAnimationFrame(draw);
+    })();
+  </script>
 </body>
 </html>
